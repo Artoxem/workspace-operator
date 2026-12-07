@@ -1,16 +1,16 @@
 # Choosing a profile
 
-Workspace Operator exposes 39 consolidated tools. The default `core` profile
-shows 20; choose a narrower or wider surface for each client.
+Workspace Operator exposes 38 consolidated tools. The default `core` profile
+shows 19; choose a narrower or wider surface for each client.
 
 ## Profiles
 
 | Profile | Tools | What it includes | Use it for |
 |---|---:|---|---|
 | `read-only` | 17 | reads and searches only | exploration, untrusted agents, demos |
-| `core` (default) | 20 | everyday reads/writes, recoverable Trash, bulk plan/run/status | inbox and document work |
+| `core` (default) | 19 | everyday reads/writes, recoverable Trash, bulk plan/run/status | inbox and document work |
 | `read-write` | 30 | writes without destructive actions | automation that must not delete or overwrite |
-| `full` | 39 | formatting, destructive edits, Forms, Postmaster, Script | power users and admins |
+| `full` | 38 | formatting, destructive edits, Forms, Postmaster, Script | power users and admins |
 
 `core` excludes `docs_edit`, `sheets_format`, `sheets_structure`,
 `sheets_delete`, `sheets_data`, `gmail_settings`, `calendar_delete`,

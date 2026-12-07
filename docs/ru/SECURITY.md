@@ -57,6 +57,7 @@ denied_tools: ["gmail_write", "drive_write"]
 | `MCP_APPROVAL_TTL` | `approval_ttl` | время жизни одобрения в секундах |
 | `MCP_APPROVAL_BROWSER_WAIT` | `approval_browser_wait` | сколько секунд destructive-вызов ждёт решения в браузере (`0` — выключено, максимум 45) |
 | `MCP_APPROVAL_URL` | `approval_url` | базовый URL браузерной страницы одобрений |
+| `MCP_APPROVAL_HELPER_HEARTBEAT` | `approval_helper_heartbeat` | ждать клика только пока `approvals watch` обновляет heartbeat; иначе сразу вернуть `approval_id` и записать ссылку в лог |
 | `MCP_OPERATION_DIR` | `operation_dir` | подготовленные операции Apps Script (по умолчанию `data/operations`) |
 | `MCP_OPERATION_TTL` | `operation_ttl` | сколько секунд подготовленная операция остаётся выполнимой (по умолчанию 600) |
 | `MCP_UPLOAD_ROOTS` | `upload_roots` | папки через запятую, из которых `drive_write(action="upload")` может читать; пусто = любая папка, кроме секретов |

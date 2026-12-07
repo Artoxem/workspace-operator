@@ -55,7 +55,7 @@
    }
   ],
   "content": [
-   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"Delete 1 item(s)\",\n  \"tool\": \"bulk_run\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry."
+   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"Delete 1 item(s)\",\n  \"tool\": \"bulk_run\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry. The operator sees pending requests in the local approval queue."
   ],
   "handler_calls": [],
   "is_error": false
@@ -76,7 +76,7 @@
    }
   ],
   "content": [
-   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"calendar_delete (event_id=e)\",\n  \"tool\": \"calendar_delete\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry."
+   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"calendar_delete (event_id=e)\",\n  \"tool\": \"calendar_delete\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry. The operator sees pending requests in the local approval queue."
   ],
   "handler_calls": [],
   "is_error": false
@@ -97,7 +97,7 @@
    }
   ],
   "content": [
-   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"calendar_delete (event_id=e)\",\n  \"tool\": \"calendar_delete\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry."
+   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"calendar_delete (event_id=e)\",\n  \"tool\": \"calendar_delete\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry. The operator sees pending requests in the local approval queue."
   ],
   "handler_calls": [],
   "is_error": false
@@ -118,7 +118,7 @@
    }
   ],
   "content": [
-   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"calendar_delete (event_id=e)\",\n  \"tool\": \"calendar_delete\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry."
+   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"calendar_delete (event_id=e)\",\n  \"tool\": \"calendar_delete\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry. The operator sees pending requests in the local approval queue."
   ],
   "handler_calls": [],
   "is_error": false

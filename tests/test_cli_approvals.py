@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from workspace_operator.approvals import ApprovalStore
 from workspace_operator.cli import main
@@ -70,6 +71,24 @@ class ApprovalCliTests(unittest.TestCase):
         code, out = self.run_cli("approvals", "approve", "apr_missing")
         self.assertEqual(code, 1)
         self.assertIn("error", out.lower())
+
+    def test_open_prints_the_link_when_no_browser_is_available(self):
+        store = ApprovalStore(load_config())
+        record = store.request("drive_trash", None, {"file_id": "f1"})
+        with mock.patch("webbrowser.open", return_value=False):
+            code, out = self.run_cli(
+                "approvals", "open", record["id"], "--url", "http://127.0.0.1:8765"
+            )
+        self.assertEqual(code, 0)
+        self.assertIn(record["id"], out)
+        self.assertIn("?k=", out)
+
+    def test_watch_once_on_an_empty_queue(self):
+        code, _ = self.run_cli(
+            "approvals", "watch", "--once", "--no-check", "--url", "http://127.0.0.1:8765"
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(ApprovalStore(load_config()).heartbeat_fresh())
 
 
 if __name__ == "__main__":

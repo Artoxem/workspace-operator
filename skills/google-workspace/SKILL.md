@@ -4,12 +4,12 @@ description: Use the Workspace Operator MCP server for Drive, Docs, Sheets, Gmai
 license: MIT
 metadata:
   server: workspace-operator
-  version: "2.9.8"
+  version: "2.9.9"
 ---
 
 # Google Workspace automation
 
-Workspace Operator 2.0 exposes **39 consolidated tools**. Most tools take an
+Workspace Operator 2.0 exposes **38 consolidated tools**. Most tools take an
 `action`; call the action that matches the task and pass only its parameters.
 
 ```json

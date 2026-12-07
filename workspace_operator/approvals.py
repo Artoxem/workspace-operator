@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,6 +24,12 @@ from .secure_files import file_lock, restrict_to_owner, write_private
 
 DEFAULT_TTL_SECONDS = 900
 _STATUSES = ("pending", "approved", "denied", "used")
+
+#: Liveness marker written by ``workspace-operator approvals watch``. The server
+#: reads it to decide whether a browser is actually waiting for the request; see
+#: ``Config.approval_helper_heartbeat``.
+HEARTBEAT_FILE_NAME = "watch.heartbeat"
+HEARTBEAT_MAX_AGE = 10.0
 
 
 class ApprovalError(ValueError):
@@ -208,6 +215,31 @@ class ApprovalStore:
             30, int(getattr(config, "approval_ttl", DEFAULT_TTL_SECONDS) or DEFAULT_TTL_SECONDS)
         )
         self._key: Optional[bytes] = None
+
+    # ------------------------------------------------------------- heartbeat
+
+    @property
+    def heartbeat_file(self) -> Path:
+        """Liveness marker shared with the host-side browser helper."""
+        return self.root / HEARTBEAT_FILE_NAME
+
+    def touch_heartbeat(self) -> bool:
+        """Record that a browser helper is alive. Never raises: the marker is advisory."""
+        try:
+            self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.heartbeat_file.write_text(_iso(_now()) + "\n", encoding="utf-8")
+            return True
+        except OSError:
+            return False
+
+    def heartbeat_fresh(self, max_age: float = HEARTBEAT_MAX_AGE) -> bool:
+        """True when a browser helper refreshed its marker within ``max_age`` seconds."""
+        try:
+            if not self.heartbeat_file.is_file():
+                return False
+            return (time.time() - self.heartbeat_file.stat().st_mtime) <= max_age
+        except OSError:
+            return False
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
@@ -438,7 +470,8 @@ def challenge_text(record: Dict[str, Any], approve_url: str | None = None) -> st
         "A human operator must review and decide this request. Tell the user that "
         "an approval is pending and what it is for. Do not attempt to approve it "
         "yourself. When the user confirms it is approved, repeat the same tool call "
-        "with this `approval_id`; if it was denied or has expired, do not retry."
+        "with this `approval_id`; if it was denied or has expired, do not retry. "
+        "The operator sees pending requests in the local approval queue."
     )
 
 

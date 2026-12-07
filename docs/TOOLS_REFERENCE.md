@@ -1,6 +1,6 @@
 # Tool reference
 
-Workspace Operator 2.0 exposes 39 consolidated tools. Call a tool with an `action`; actions are validated before dispatch.
+Workspace Operator 2.0 exposes 38 consolidated tools. Call a tool with an `action`; actions are validated before dispatch.
 
 ## Profiles
 

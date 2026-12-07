@@ -169,5 +169,35 @@ class ApprovalLocationTests(unittest.TestCase):
                         self.assertTrue(match.group(1).startswith(("/", "~")), line)
 
 
+class HeartbeatTests(unittest.TestCase):
+    """The host helper's marker is what lets the server stop waiting blindly."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = ApprovalStore(make_config(self.tmp.name))
+
+    def test_missing_marker_is_stale(self):
+        self.assertFalse(self.store.heartbeat_fresh())
+
+    def test_touch_makes_the_marker_fresh(self):
+        self.assertTrue(self.store.touch_heartbeat())
+        self.assertTrue(self.store.heartbeat_fresh())
+        self.assertTrue(self.store.heartbeat_file.exists())
+
+    def test_age_limit_is_honoured(self):
+        self.store.touch_heartbeat()
+        self.assertFalse(self.store.heartbeat_fresh(max_age=-1))
+
+    def test_touch_survives_an_unwritable_queue(self):
+        root = Path(self.tmp.name) / "approvals"
+        config = make_config(str(root))
+        store = ApprovalStore(config)
+        root.mkdir()
+        (root / "watch.heartbeat").mkdir()  # a directory cannot be written as a file
+        self.assertFalse(store.touch_heartbeat())
+        self.assertFalse(store.heartbeat_fresh())
+
+
 if __name__ == "__main__":
     unittest.main()

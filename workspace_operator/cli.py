@@ -281,6 +281,64 @@ def render_checks(checks: Sequence[Check]) -> str:
     return "\n".join(lines)
 
 
+def _probe_health(base: str, timeout: float = 2.0):
+    """Return ``(status, body)`` for ``/healthz``, or ``(None, reason)``."""
+    import urllib.error
+    import urllib.request
+
+    url = base.rstrip("/") + "/healthz"
+    try:
+        with urllib.request.urlopen(  # noqa: S310 - operator-configured base URL
+            url, timeout=timeout
+        ) as response:
+            return response.status, response.read(256).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, ""
+    except Exception as exc:  # noqa: BLE001 - the class name is the detail
+        return None, exc.__class__.__name__
+
+
+def check_approval_browser(config: Config) -> List[Check]:
+    """The browser page must be reachable and, while waiting, a helper alive.
+
+    A port that moved (Docker publishes something other than 8765) is the most
+    common way the page silently stops working, so ``doctor`` probes it.
+    """
+    from .approvals import ApprovalStore
+
+    checks: List[Check] = []
+    base = (config.approval_url or "").rstrip("/")
+    if not base:
+        checks.append(Check("approval page", False, "approval_url is not set", critical=False))
+    else:
+        status, detail = _probe_health(base)
+        if status == 200 and "Workspace Operator" in detail:
+            checks.append(Check("approval page", True, f"{base} (reachable)", critical=False))
+        else:
+            reason = f"HTTP {status}" if status else detail
+            checks.append(
+                Check(
+                    "approval page",
+                    False,
+                    f"{base} is unreachable ({reason}); in Docker pass the published "
+                    "port as --url or set MCP_APPROVAL_URL",
+                    critical=False,
+                )
+            )
+    fresh = ApprovalStore(config).heartbeat_fresh()
+    if config.approval_browser_wait:
+        note = (
+            "helper heartbeat is fresh"
+            if fresh
+            else "no helper heartbeat; run 'workspace-operator approvals watch' "
+            "(requests fall back to approval_id meanwhile)"
+        )
+        checks.append(Check("approval helper", fresh, note, critical=False))
+    elif fresh:
+        checks.append(Check("approval helper", True, "helper is running", critical=False))
+    return checks
+
+
 def cmd_tools(args: argparse.Namespace) -> int:
     catalog = tool_catalog(args.profile)
     if args.json:
@@ -297,6 +355,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     checks = check_config(config) + check_token(config, refresh=not args.offline)
     if not args.offline:
         checks += check_services(config)
+        checks += check_approval_browser(config)
 
     print(render_checks(checks))
 
@@ -322,7 +381,14 @@ def cmd_approvals(args: argparse.Namespace) -> int:
             browser_url = args.url or config.approval_url
             if not browser_url:
                 raise ApprovalError("Set approval_url or pass approvals watch --url.")
-            watch(store, browser_url)
+            watch(
+                store,
+                browser_url,
+                catch_up=not getattr(args, "no_catch_up", False),
+                check=not getattr(args, "no_check", False),
+                print_only=getattr(args, "print_only", False),
+                once=getattr(args, "once", False),
+            )
             return 0
         if action == "list":
             records = store.list_pending()
@@ -345,6 +411,22 @@ def cmd_approvals(args: argparse.Namespace) -> int:
                 print("error: approval_url is not configured")
                 return 1
             print(link)
+            return 0
+        if action == "open":
+            import webbrowser
+
+            base = args.url or config.approval_url
+            if not base:
+                print("error: approval_url is not configured")
+                return 1
+            link = store.browser_link(store.get(args.approval_id), base)
+            try:
+                opened = webbrowser.open(link, new=2)
+            except (OSError, webbrowser.Error):
+                opened = False
+            if not opened:
+                print(link)
+                print("Could not open a browser; the link above opens the page.")
             return 0
         if action == "approve":
             record = store.approve(args.approval_id)
@@ -432,7 +514,30 @@ def build_parser() -> argparse.ArgumentParser:
         "watch", help="open new approvals in the operator's local browser"
     )
     approval_watch.add_argument("--url", metavar="BASE_URL", help="public approval page base URL")
+    approval_watch.add_argument(
+        "--no-catch-up",
+        action="store_true",
+        help="only open requests created after startup (skip pending ones)",
+    )
+    approval_watch.add_argument(
+        "--no-check", action="store_true", help="skip the /healthz probe of the page URL"
+    )
+    approval_watch.add_argument(
+        "--print",
+        dest="print_only",
+        action="store_true",
+        help="print links instead of opening a browser",
+    )
+    approval_watch.add_argument(
+        "--once", action="store_true", help="process the queue once and exit"
+    )
     approval_watch.set_defaults(func=cmd_approvals)
+    approval_open = approval_sub.add_parser(
+        "open", help="open one approval page in the operator's browser"
+    )
+    approval_open.add_argument("approval_id")
+    approval_open.add_argument("--url", metavar="BASE_URL")
+    approval_open.set_defaults(func=cmd_approvals)
     approval_show = approval_sub.add_parser("show", help="show one approval")
     approval_show.add_argument("approval_id")
     approval_show.set_defaults(func=cmd_approvals)

@@ -60,7 +60,7 @@ class Config:
     bulk_max_items: int = 300
     bulk_hard_limit: int = 10000
     bulk_concurrency: int = 8
-    bulk_plan_ttl: int = 900
+    bulk_plan_ttl: int = 1800
     bulk_protected_ids: List[str] = field(default_factory=list)
     bulk_protected_patterns: List[str] = field(default_factory=list)
     bulk_allow_shared_drives: bool = False
@@ -71,6 +71,10 @@ class Config:
     # "defaults" means no file was found. Reported by the log and ``doctor``.
     config_file: Optional[str] = None
     config_source: str = "defaults"
+    # Trust the browser helper's heartbeat: a destructive call waits for a
+    # decision only while ``approvals watch`` is demonstrably alive. Off by
+    # default so stdio deployments keep the plain approval_id flow.
+    approval_helper_heartbeat: bool = False
 
 
 def _default_path(*parts: str) -> str:
@@ -247,6 +251,12 @@ def load_config(
         ))))
     except (TypeError, ValueError):
         approval_browser_wait = 0
+    approval_helper_heartbeat = parse_bool(
+        os.environ.get(
+            "MCP_APPROVAL_HELPER_HEARTBEAT",
+            file_config.get("approval_helper_heartbeat", False),
+        )
+    )
     bulk_protected_ids = (
         _env_list("MCP_BULK_PROTECTED_IDS") or bulk_config.get("protected_ids") or []
     )
@@ -304,7 +314,7 @@ def load_config(
         bulk_max_items=_bulk_int("MCP_BULK_MAX_ITEMS", "max_items", 300),
         bulk_hard_limit=_bulk_int("MCP_BULK_HARD_LIMIT", "hard_limit", 10000),
         bulk_concurrency=_bulk_int("MCP_BULK_CONCURRENCY", "concurrency", 8),
-        bulk_plan_ttl=_bulk_int("MCP_BULK_PLAN_TTL", "plan_ttl", 900),
+        bulk_plan_ttl=_bulk_int("MCP_BULK_PLAN_TTL", "plan_ttl", 1800),
         bulk_protected_ids=[str(item) for item in bulk_protected_ids],
         bulk_protected_patterns=[str(item) for item in bulk_protected_patterns],
         bulk_allow_shared_drives=bulk_allow_shared_drives,
@@ -313,4 +323,5 @@ def load_config(
         operation_ttl=operation_ttl,
         config_file=config_file,
         config_source=source,
+        approval_helper_heartbeat=approval_helper_heartbeat,
     )

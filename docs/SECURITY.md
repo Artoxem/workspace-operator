@@ -58,6 +58,7 @@ Every key has an environment override:
 | `MCP_APPROVAL_TTL` | `approval_ttl` | approval lifetime in seconds |
 | `MCP_APPROVAL_BROWSER_WAIT` | `approval_browser_wait` | seconds a destructive call waits for a browser decision (`0` disables, capped at 45) |
 | `MCP_APPROVAL_URL` | `approval_url` | base URL for the browser approval page |
+| `MCP_APPROVAL_HELPER_HEARTBEAT` | `approval_helper_heartbeat` | wait for a click only while `approvals watch` refreshes its heartbeat; otherwise return `approval_id` at once and log the link |
 | `MCP_OPERATION_DIR` | `operation_dir` | staged Apps Script operations (default `data/operations`) |
 | `MCP_OPERATION_TTL` | `operation_ttl` | seconds a prepared operation stays executable (default 600) |
 | `MCP_UPLOAD_ROOTS` | `upload_roots` | comma-separated folders `drive_write(action="upload")` may read; empty = any folder except secrets |

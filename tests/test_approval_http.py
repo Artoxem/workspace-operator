@@ -1,10 +1,12 @@
 """Tests for the browser approval page (no Google calls)."""
 
+import io
 import logging
 import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -177,21 +179,169 @@ class BrowserApprovalFlowTests(unittest.TestCase):
                 self.assertIn("denied", answer.text)
                 self.assertEqual(store.get(record["id"])["status"], "denied")
 
-    def test_watcher_opens_only_new_requests_and_does_not_decide(self):
-        store = mock.Mock(spec=ApprovalStore)
-        old, new = {"id": "old"}, {"id": "new"}
-        store.list_pending.side_effect = [[old], [old, new], [old, new]]
-        store.browser_link.return_value = "http://127.0.0.1:8765/approvals/new?k=test"
-        with mock.patch("workspace_operator.approval_browser.webbrowser.open") as browser, \
-                mock.patch("workspace_operator.approval_browser.time.sleep", side_effect=[None, KeyboardInterrupt]):
-            watch(store, "http://127.0.0.1:8765")
-        browser.assert_called_once_with(store.browser_link.return_value, new=2)
-        store.approve.assert_not_called()
-        store.deny.assert_not_called()
+class WatcherTests(unittest.TestCase):
+    """The helper shows requests; catch-up, state and heartbeat keep it honest."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        config = Config(
+            "x", "x", self.tmp.name, None, "t", [],
+            approval_dir=self.tmp.name,
+            approval_url="http://127.0.0.1:8765",
+        )
+        self.store = ApprovalStore(config)
+
+    def _watch(self, **kwargs):
+        # A previous helper is gone: clear its marker so the instance check passes.
+        try:
+            self.store.heartbeat_file.unlink()
+        except OSError:
+            pass
+        opened = []
+
+        def opener(link):
+            opened.append(link)
+            return True
+
+        rounds = {"count": 0}
+
+        def fake_sleep(_seconds):
+            rounds["count"] += 1
+            if rounds["count"] >= 3:
+                raise KeyboardInterrupt
+
+        with mock.patch("workspace_operator.approval_browser.time.sleep", side_effect=fake_sleep):
+            watch(
+                self.store,
+                "http://127.0.0.1:8765",
+                check=False,
+                opener=opener,
+                interval=0.01,
+                **kwargs,
+            )
+        return opened
+
+    def test_catch_up_opens_pending_requests(self):
+        record = self.store.request("calendar_delete", None, {"event_id": "e1"})
+        opened = self._watch()
+        self.assertEqual(len(opened), 1)
+        self.assertIn(record["id"], opened[0])
+        self.assertEqual(self.store.get(record["id"])["status"], "pending")
+
+    def test_state_file_prevents_reopening(self):
+        record = self.store.request("calendar_delete", None, {"event_id": "e1"})
+        self.assertEqual(len(self._watch()), 1)
+        self.assertEqual(self._watch(), [])
+        self.assertEqual(self.store.get(record["id"])["status"], "pending")
+
+    def test_new_request_is_opened_once(self):
+        self.assertEqual(self._watch(), [])
+        record = self.store.request("calendar_delete", None, {"event_id": "e2"})
+        opened = self._watch()
+        self.assertEqual(len(opened), 1)
+        self.assertIn(record["id"], opened[0])
+        self.assertEqual(self._watch(), [])
+
+    def test_no_catch_up_skips_pending_but_opens_new(self):
+        self.store.request("calendar_delete", None, {"event_id": "old"})
+        self.assertEqual(self._watch(catch_up=False), [])
+        record = self.store.request("calendar_delete", None, {"event_id": "new"})
+        opened = self._watch()
+        self.assertEqual(len(opened), 1)
+        self.assertIn(record["id"], opened[0])
+
+    def test_helper_never_decides(self):
+        record = self.store.request("calendar_delete", None, {"event_id": "e1"})
+        self._watch()
+        self.assertEqual(self.store.get(record["id"])["status"], "pending")
+        self.assertTrue(self.store.heartbeat_fresh())
+
+    def test_watcher_refuses_a_second_instance(self):
+        self.store.touch_heartbeat()
+        with self.assertRaises(ApprovalError):
+            watch(self.store, "http://127.0.0.1:8765", check=False)
+
+    def test_unreachable_page_fails_before_watching(self):
+        with mock.patch(
+            "workspace_operator.approval_browser.urllib.request.urlopen",
+            side_effect=OSError("connection refused"),
+        ):
+            with self.assertRaises(ApprovalError) as caught:
+                watch(self.store, "http://127.0.0.1:8765")
+        self.assertIn("published port", str(caught.exception))
+
+    def test_print_only_does_not_open_a_browser(self):
+        record = self.store.request("calendar_delete", None, {"event_id": "e1"})
+        output = io.StringIO()
+        with mock.patch("workspace_operator.approval_browser.time.sleep", side_effect=KeyboardInterrupt), \
+                mock.patch("workspace_operator.approval_browser.webbrowser.open") as browser, \
+                redirect_stdout(output):
+            watch(
+                self.store, "http://127.0.0.1:8765",
+                check=False, print_only=True, once=True,
+            )
+        browser.assert_not_called()
+        self.assertIn(record["id"], output.getvalue())
 
     def test_watcher_rejects_an_insecure_remote_url(self):
         with self.assertRaises(ApprovalError):
             watch(mock.Mock(spec=ApprovalStore), "http://example.com")
+
+
+class HeartbeatDegradationTests(unittest.TestCase):
+    """Without a live helper the server must not block the call for 45 seconds."""
+
+    def _router(self, folder, **overrides):
+        from workspace_operator.tool_router import ToolRouter
+
+        values = dict(
+            client_secrets_file="x", token_file="x", backup_dir=folder,
+            log_file=None, mcp_auth_token="t", scopes=[],
+            approval_dir=folder, approval_browser_wait=5,
+            approval_helper_heartbeat=True,
+        )
+        values.update(overrides)
+        config = Config(**values)
+        router = ToolRouter.__new__(ToolRouter)
+        router.config = config
+        router.approvals = ApprovalStore(config)
+        router.logger = logging.getLogger("test.heartbeat")
+        return router
+
+    def test_no_helper_means_no_wait(self):
+        with tempfile.TemporaryDirectory() as folder:
+            router = self._router(folder)
+            self.assertFalse(router._browser_mode())
+            router.approvals.touch_heartbeat()
+            self.assertTrue(router._browser_mode())
+
+    def test_heartbeat_flag_off_keeps_the_old_behaviour(self):
+        with tempfile.TemporaryDirectory() as folder:
+            router = self._router(folder, approval_helper_heartbeat=False)
+            self.assertTrue(router._browser_mode())
+
+    def test_degraded_call_logs_the_link_instead_of_blocking(self):
+        with tempfile.TemporaryDirectory() as folder:
+            router = self._router(folder)
+            record = router.approvals.request("calendar_delete", None, {"event_id": "e1"})
+            captured = []
+
+            class Capture(logging.Handler):
+                def emit(self, rec):
+                    captured.append(rec.getMessage())
+
+            handler = Capture()
+            router.logger.addHandler(handler)
+            router.logger.setLevel(logging.WARNING)
+            try:
+                router._announce_to_operator(record)
+            finally:
+                router.logger.removeHandler(handler)
+
+            joined = "\n".join(captured)
+            self.assertIn("/approvals/", joined)
+            self.assertIn("?k=", joined)
 
 
 if __name__ == "__main__":

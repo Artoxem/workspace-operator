@@ -11,7 +11,7 @@ log_file: "/home/app/data/mcp_operations.log"
 # Override at runtime with -e MCP_AUTH_TOKEN=... (required by the HTTP transport).
 mcp_auth_token: "change_me"
 
-tool_profile: "core"   # core (20) | full (39) | read-write (30) | read-only (17); override with MCP_TOOL_PROFILE
+tool_profile: "core"   # core (19) | full (38) | read-write (30) | read-only (17); override with MCP_TOOL_PROFILE
 # approval_dir is intentionally not set: approvals live in /home/app/.google/approvals,
 # the credentials folder the host shares with the container (see the mount above).
 # Staged Apps Script operations (survive a restart; contain script source).
@@ -19,6 +19,10 @@ operation_dir: "/home/app/data/operations"
 operation_ttl: 600
 approval_ttl: 900
 approval_url: "http://127.0.0.1:8765"
+# The browser helper runs on the host and refreshes a heartbeat file in the same
+# folder. While it is fresh a destructive call waits for the click; without it the
+# call returns at once with approval_id and the link goes to the server log.
+approval_helper_heartbeat: true
 # Only this folder is readable by drive_upload inside the container.
 upload_roots: ["/home/app/data/upload"]
 scope_routing: true
@@ -29,7 +33,7 @@ bulk:
   max_items: 300
   hard_limit: 10000
   concurrency: 8
-  plan_ttl: 900
+  plan_ttl: 1800
   protected_ids: []
   protected_patterns: []
   allow_shared_drives: false

@@ -15,6 +15,11 @@ services:
       MCP_TOOL_PROFILE: "${MCP_TOOL_PROFILE:-core}"
       # Set to 45 when running `workspace-operator approvals watch` on the host.
       MCP_APPROVAL_BROWSER_WAIT: "${MCP_APPROVAL_BROWSER_WAIT:-0}"
+      # Trust the host helper only while its heartbeat is fresh, so a missing
+      # helper returns approval_id instead of blocking the call for the full wait.
+      MCP_APPROVAL_HELPER_HEARTBEAT: "${MCP_APPROVAL_HELPER_HEARTBEAT:-true}"
+      # Must equal the published host port: 8765 here, 18765 in the override.
+      MCP_APPROVAL_URL: "${MCP_APPROVAL_URL:-http://127.0.0.1:8765}"
       # Empty keeps bulk.allow_shared_drives from the mounted YAML.
       MCP_BULK_ALLOW_SHARED_DRIVES: "${MCP_BULK_ALLOW_SHARED_DRIVES:-}"
     volumes:

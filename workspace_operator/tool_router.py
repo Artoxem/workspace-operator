@@ -76,13 +76,31 @@ class ToolRouter:
 
     # ------------------------------------------------------------------ steps
 
+    def _browser_mode(self) -> bool:
+        """True when a browser is really waiting, so the call may block for it.
+
+        With ``approval_helper_heartbeat`` the server trusts the helper's
+        liveness marker: if no helper runs (never started, crashed, or the
+        operator is on a headless host) the call returns at once with the
+        ``approval_id`` and the link goes to the server log, exactly like the
+        ``approval_browser_wait=0`` path.
+        """
+        if not self.config.approval_browser_wait:
+            return False
+        if not getattr(self.config, "approval_helper_heartbeat", False):
+            return True
+        try:
+            return bool(self.approvals.heartbeat_fresh())
+        except Exception:  # noqa: BLE001 - a broken marker must not break the call
+            return False
+
     def _announce_to_operator(self, record: Dict[str, Any]) -> None:
         """Show the operator how to decide, in the server log only.
 
         The link carries the secret. It is written to the server's own log (the
         operator's console), never into the tool result the agent reads.
         """
-        if self.config.approval_browser_wait:
+        if self._browser_mode():
             self.logger.info("APPROVAL PENDING %s (browser mode)", record["id"])
             return
         try:
@@ -199,7 +217,7 @@ class ToolRouter:
     ) -> Optional[types.CallToolResult]:
         """Human approval for a destructive call; ``None`` means "approved, go on"."""
         audit, profile_name, approvals = self.audit, self.profile_name, self.approvals
-        browser_wait = self.config.approval_browser_wait
+        browser_wait = self.config.approval_browser_wait if self._browser_mode() else 0
         # Compact elicitation has no full preview; reviewed operations use the queue.
         elicitation = None if browser_wait or review is not None or snapshot_digest is not None else await self._elicit_approval(
             ctx, name, plan, argument_names

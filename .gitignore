@@ -46,6 +46,9 @@ build/
 ## Local secrets
 .env
 
+## Machine-specific compose override (local image tag, non-default host port)
+docker-compose.override.yml
+
 ## Local runtime state (audit log, bulk jobs, approvals): the top-level data/ only.
 ## A bare "data/" would also hide tests/data/ and workspace_operator/definitions data.
 /data/

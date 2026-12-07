@@ -25,7 +25,11 @@ log_level: "INFO"
 tool_profile: "core"
 # approval_dir: "~/.google/approvals"   # optional; this is the default (human approval queue)
 approval_ttl: 900
-approval_url: "http://127.0.0.1:8765"             # seconds
+approval_url: "http://127.0.0.1:8765"  # browser page base; the published port in Docker
+# Trust `workspace-operator approvals watch`: a destructive call waits for a
+# decision only while the helper's heartbeat is fresh. Turn on together with
+# MCP_APPROVAL_BROWSER_WAIT when the helper runs on this desktop.
+approval_helper_heartbeat: false
 scope_routing: true
 allow_public_sharing: false
 
@@ -77,7 +81,7 @@ bulk:
   max_items: 300           # default cap for one plan
   hard_limit: 10000        # absolute ceiling with allow_large=true
   concurrency: 8           # parallel API workers (1-16)
-  plan_ttl: 900            # seconds a reviewed plan stays valid
+  plan_ttl: 1800           # seconds a reviewed plan stays valid (outlives approval_ttl)
   protected_ids: []        # never touch these file ids
   protected_patterns: []   # never touch files matching these glob patterns
   allow_shared_drives: false

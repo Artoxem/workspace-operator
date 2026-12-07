@@ -4,12 +4,13 @@ A compact summary of the project. Full historical release notes remain available
 on [GitHub Releases](https://github.com/Artoxem/workspace-operator/releases); the
 repository keeps this single document instead of one file per patch release.
 
-Current release: **2.9.8**.
+Current release: **2.9.9**.
 
 ## 2.x — compact surface
 
 | Version | What changed |
 |---|---|---|
+| **2.9.9** | Browser approval stops failing silently. `approvals watch` opens requests that were already pending when it started (catch-up, tracked in `approvals/watch-state.json` so restarts do not repeat them; `--no-catch-up` restores the old behaviour), refuses to run twice, probes `{approval_url}/healthz` before watching — the moved Docker port (8765 published as 18765) is reported instead of producing dead links — and gained `--print` / `--once` for headless hosts and cron. The helper refreshes a heartbeat; with `approval_helper_heartbeat` on (Docker config) the server waits for a click only while the heartbeat is fresh and otherwise returns `approval_id` at once and writes the fallback link to its log, so a missing or crashed helper no longer blocks a call for the full 45 seconds. `approvals open <id>` opens the page from the CLI; `doctor` reports the approval page and the helper heartbeat; `.env.example` no longer suggests a second approval queue inside `data/`; `bulk.plan_ttl` is 1800 s so a reviewed plan outlives its 900-second approval instead of burning it on `plan expired`. 553 tests. |
 | **2.9.8** | README demo corrected: the two original screen recordings are used as-is (`docs/images/flow.gif`, `docs/images/flow2.gif`, 189 and 160 frames), the static images are removed. The first shows deleting email and pressing Deny; the second shows moving files and approving the plan. |
 | **2.9.7** | New README demo. The old single GIF is replaced by two screenshots from a live session: reading the last messages and planning one bulk trash request, then the operator denying it with every message still in the inbox. Launch package, screenshot plan and VERSIONS updated; the obsolete GIF is removed. |
 | **2.9.6** | The server tells agents where to go before they call the wrong tool. The initialize instructions now state that files and messages are never moved or deleted by a direct tool, that `bulk_plan` → `bulk_run` is the only path, and that one item is a list of one id. The descriptions of `bulk_plan`, `bulk_run`, `drive_write` and `gmail_delete` say the same, and the skill repeats it. Three tests pin the wording so it cannot drift. 535 tests. |
@@ -47,7 +48,7 @@ Current release: **2.9.8**.
 
 Key 2.0 properties:
 
-- profiles: `read-only` (17), `core` (20), `read-write` (30), `full` (39);
+- profiles: `read-only` (17), `core` (19), `read-write` (30), `full` (38);
 - action-based tools such as `drive_read`, `sheets_write`, `gmail_read`;
 - scope-aware filtering at startup, stable per connection;
 - hidden aliases for retained 1.x names during 2.0.x;

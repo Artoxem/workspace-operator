@@ -81,6 +81,7 @@ itself; the human approval is what releases the action.
 workspace-operator approvals list          # pending requests
 workspace-operator approvals show apr_…    # details for one request
 workspace-operator approvals link apr_…    # browser link (contains a secret)
+workspace-operator approvals open apr_…    # open that page in the default browser
 workspace-operator approvals approve apr_… # allow exactly this call
 workspace-operator approvals deny apr_…    # block it
 ```
@@ -104,23 +105,46 @@ docker compose exec workspace-operator workspace-operator approvals list
 
 ```yaml
 # approval_dir: "~/.google/approvals"  # optional; this is the default
-approval_ttl: 900               # seconds
-approval_url: "http://127.0.0.1:8765"  # browser page base
+approval_ttl: 900               # seconds a request stays decidable
+approval_url: "http://127.0.0.1:8765"  # browser page base; the published port in Docker
+approval_helper_heartbeat: false  # true in the Docker config: trust `approvals watch`
 ```
 
-Environment: `MCP_APPROVAL_DIR`, `MCP_APPROVAL_TTL`, `MCP_APPROVAL_URL`. Set
-`approval_dir` only to move the queue, and use an absolute path: a relative one
-is resolved from the current folder.
+Environment: `MCP_APPROVAL_DIR`, `MCP_APPROVAL_TTL`, `MCP_APPROVAL_URL`,
+`MCP_APPROVAL_HELPER_HEARTBEAT`. Set `approval_dir` only to move the queue, and use
+an absolute path: a relative one is resolved from the current folder.
+
+The reviewed plan outlives the approval on purpose: `bulk.plan_ttl` is 1800 seconds
+while `approval_ttl` is 900. A click that arrives at minute fourteen still has a
+live plan, so the approved call does not fail with `plan expired` and burn the
+one-time approval.
 
 ## Open new requests automatically
 
 For HTTP, set `MCP_APPROVAL_BROWSER_WAIT=45` on the server (in `.env` for Docker
-Compose). On the operator's desktop, **outside the container**, run
-`workspace-operator approvals watch` and leave it running. It must have access to
-the same queue; use `--url BASE_URL` for a custom approval page URL. The helper
-opens requests created after it starts. Approve resumes a waiting call and Deny
-stops it. If the wait has elapsed, tell the agent your decision after clicking.
-The automatic browser link is not sent to the MCP client or written to the server log.
+Compose) and leave `approval_helper_heartbeat` on — the Docker config already does.
+On the operator's desktop, **outside the container**, run
+`workspace-operator approvals watch` and leave it running:
+
+- it opens **every pending request it has not shown yet**, including requests that
+  appeared while it was down or while the operator was away; the queue TTL bounds
+  how far back that goes. `--no-catch-up` restores the old "only new" behaviour;
+- it refreshes a heartbeat file every couple of seconds. While the heartbeat is
+  fresh the server waits up to `MCP_APPROVAL_BROWSER_WAIT` seconds for a click.
+  Without a fresh heartbeat the call returns at once with the `approval_id` and
+  the link goes to the server log, so a missing or crashed helper never blocks an
+  agent for the whole wait;
+- it probes `{approval_url}/healthz` before watching and refuses to start with an
+  actionable message when the page is not there. A Docker port that moved away
+  from 8765 is the usual cause: pass `--url http://127.0.0.1:<published port>` or
+  set `MCP_APPROVAL_URL`. `--no-check` skips the probe;
+- `--print` prints the links instead of opening a browser (headless hosts) and
+  `--once` processes the queue once, for a cron job.
+
+It must have access to the same queue as the server. Approve resumes a waiting call
+and Deny stops it. If the wait has elapsed, tell the agent your decision after
+clicking. The automatic browser link is not sent to the MCP client and not written
+to the server log while a helper heartbeat is fresh.
 
 ## Reviewing Drive moves and uploads
 
@@ -157,6 +181,7 @@ on disk. The agent never sees the secret: the tool result carries the
 ```bash
 workspace-operator approvals link apr_…
 # http://127.0.0.1:8765/approvals/apr_…?k=<secret>
+workspace-operator approvals open apr_…    # same link, opened in the default browser
 ```
 
 The page and the Approve/Deny POST both require the secret (constant-time
