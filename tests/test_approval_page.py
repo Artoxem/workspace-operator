@@ -58,6 +58,36 @@ def request_page(client, queue, record, query=""):
     return response, secret
 
 
+def test_pending_page_explains_the_decision_in_plain_language(page):
+    client, queue, _ = page
+    record = queue.request("calendar_delete", None, {"event_id": "e"})
+    response, _ = request_page(client, queue, record)
+    text = response.text
+
+    assert "Requested by <b>Workspace Operator</b>" in text
+    assert "not a Google consent screen" in text
+    assert "Waiting for your decision" in text
+    assert "No automatic undo is available for this request" in text
+    assert "Approve once" in text
+    assert "<details><summary>Technical details</summary>" in text
+
+
+@pytest.mark.parametrize(
+    ("operation", "expected"),
+    [
+        ("trash", "Undo: bulk_undo can restore successfully processed items"),
+        ("rename", "Undo: bulk_undo can restore previous names"),
+        ("move", "Reversal requires a new reviewed move plan"),
+    ],
+)
+def test_bulk_review_explains_its_actual_reversal_path(page, operation, expected):
+    client, queue, _ = page
+    review = {**move_review(1), "operation": operation}
+    record = queue.request("bulk_run", None, {"plan_id": "bp_x"}, review=review)
+    response, _ = request_page(client, queue, record)
+    assert expected in response.text
+
+
 def test_large_review_is_grouped_and_stays_small(page):
     client, queue, _ = page
     record = queue.request("bulk_run", None, {"plan_id": "bp_x"}, review=move_review(500))

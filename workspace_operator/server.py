@@ -186,6 +186,8 @@ def create_server(config: Config, logger) -> Server:
             "ask the human through the client's elicitation dialog. The agent "
             "cannot approve its own request: tell the user it is pending, and "
             "retry with approval_id only after they confirm it was approved. "
+            "With MCP 2026 input_required, the client returns the human's form "
+            "response on a retry of the original call; never invent that response. "
             "Tools outside the active profile or without their OAuth scope are "
             "hidden by design."
         ),
@@ -228,9 +230,20 @@ def create_server(config: Config, logger) -> Server:
     )
 
     async def handle_call_tool(
-        name: str, arguments: dict | None, ctx=None
-    ) -> types.CallToolResult:
-        return await router.handle(name, arguments, ctx)
+        name: str,
+        arguments: dict | None,
+        ctx=None,
+        *,
+        input_responses: dict | None = None,
+        request_state: str | None = None,
+    ) -> types.CallToolResult | types.InputRequiredResult:
+        return await router.handle(
+            name,
+            arguments,
+            ctx,
+            input_responses=input_responses,
+            request_state=request_state,
+        )
 
 
     # ------------------------------------------------------------------
@@ -260,7 +273,13 @@ def create_server(config: Config, logger) -> Server:
         return types.ListToolsResult(tools=await handle_list_tools())
 
     async def _call_tool(_context, params):
-        return await handle_call_tool(params.name, params.arguments, _context)
+        return await handle_call_tool(
+            params.name,
+            params.arguments,
+            _context,
+            input_responses=params.input_responses,
+            request_state=params.request_state,
+        )
 
     async def _list_resources(_context, _params):
         return types.ListResourcesResult(resources=await handle_list_resources())

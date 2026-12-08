@@ -77,6 +77,11 @@ def _load_or_create_key(root: Path) -> bytes:
 
 def _seal(key: bytes, record: Dict[str, Any]) -> str:
     signed = {field: record.get(field) for field in _SIGNED_FIELDS}
+    # Optional fields keep pre-MRTR records verifiable after an upgrade while
+    # sealing the client binding and opaque state on records that carry them.
+    for field in ("mrtr_client", "mrtr_state"):
+        if field in record:
+            signed[field] = record[field]
     if "review" in record:
         signed["review"] = record["review"]
         signed["summary"] = record.get("summary")
@@ -286,7 +291,10 @@ class ApprovalStore:
         tool: str,
         action: Optional[str],
         arguments: Dict[str, Any],
-        *, review: Optional[Dict[str, Any]] = None, snapshot_digest: Optional[str] = None,
+        *,
+        review: Optional[Dict[str, Any]] = None,
+        snapshot_digest: Optional[str] = None,
+        mrtr_client: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Return an existing pending request or create a new one.
 
@@ -301,6 +309,17 @@ class ApprovalStore:
                     and record.get("action") == action
                     and record.get("arguments_hash") == digest
                     and not _expired(record)
+                    and (
+                        (
+                            mrtr_client is None
+                            and not record.get("mrtr_state")
+                        )
+                        or (
+                            mrtr_client is not None
+                            and record.get("mrtr_client") == mrtr_client
+                            and record.get("mrtr_state")
+                        )
+                    )
                 ):
                     return record
             now = _now()
@@ -314,6 +333,11 @@ class ApprovalStore:
                 "expires_at": _iso(now + timedelta(seconds=self.ttl_seconds)),
                 "status": "pending",
             }
+            if mrtr_client is not None:
+                record["mrtr_client"] = mrtr_client
+                record["mrtr_state"] = (
+                    f"{record['id']}.{secrets.token_urlsafe(24)}"
+                )
             if review is not None:
                 record["review"] = review
                 # Agent-facing status stays compact; the full list is operator-only.
@@ -442,6 +466,71 @@ class ApprovalStore:
             if record.get("arguments_hash") != digest:
                 return False, "The arguments changed after approval. Request a new approval."
             record["status"] = "used"
+            record["used_at"] = _iso(_now())
+            self._write(record)
+            return True, ""
+
+    def consume_mrtr(
+        self,
+        request_state: str,
+        client: str,
+        decision: str,
+        tool: str,
+        action: Optional[str],
+        arguments: Dict[str, Any],
+        *,
+        review: Optional[Dict[str, Any]] = None,
+        snapshot_digest: Optional[str] = None,
+    ) -> tuple[bool, str]:
+        """Consume one MCP 2026 approval response, or record a denial.
+
+        The opaque state selects the challenge, but it never replaces the
+        normal tool/action/argument digest and expiry checks.
+        """
+        approval_id, separator, nonce = request_state.partition(".")
+        if not separator or not nonce:
+            return False, "The approval response state is invalid."
+        digest = arguments_hash(
+            tool, action, arguments, review=review, snapshot_digest=snapshot_digest
+        )
+        with self._locked():
+            try:
+                record = self._read(approval_id)
+            except ApprovalError as exc:
+                return False, str(exc)
+            expected_state = str(record.get("mrtr_state", ""))
+            if not expected_state or not hmac.compare_digest(expected_state, request_state):
+                return False, "The approval response state does not match the challenge."
+            if record.get("mrtr_client") != client:
+                return False, "The approval response belongs to a different client."
+            if _expired(record):
+                return False, "The approval has expired. Request a new one."
+            if record.get("tool") != tool or record.get("action") != action:
+                return False, "The approval belongs to a different tool or action."
+            if record.get("arguments_hash") != digest:
+                return False, "The arguments changed after approval. Request a new approval."
+
+            status = record.get("status")
+            if decision in ("declined", "cancelled"):
+                if status == "denied":
+                    return True, ""
+                if status != "pending":
+                    return False, f"Approval status is {status!r}."
+                record["status"] = "denied"
+                record["denied_at"] = _iso(_now())
+                record["denied_by"] = f"mcp-{decision}"
+                self._write(record)
+                return True, ""
+
+            if status == "used":
+                return False, "This approval was already used. Request a new one."
+            if status == "denied":
+                return False, "The user denied this approval."
+            if status not in ("pending", "approved"):
+                return False, f"Approval status is {status!r}."
+            record["status"] = "used"
+            record["approved_at"] = record.get("approved_at") or _iso(_now())
+            record["approved_by"] = record.get("approved_by") or "mcp-client"
             record["used_at"] = _iso(_now())
             self._write(record)
             return True, ""
