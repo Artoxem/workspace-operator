@@ -31,7 +31,7 @@ from .handlers import files as drive_files
 from .operations import BinaryResult
 from .results import ToolError, ToolResult, is_error_text
 from .review import prepare_review
-from .runtime import AuditLog, call_with_retry
+from .runtime import AuditLog, call_with_retry, current_client
 from .security import require_token_configured
 from .text import humanize_http_error
 from .toolset import REMOVED_ALIAS_NAMES, RoutingError, resolve_call
@@ -117,11 +117,128 @@ class ToolRouter:
             target,
         )
 
+    def _modern_form(self, ctx: Any) -> bool:
+        """Whether this request can use the 2026 multi-round-trip form flow."""
+        if ctx is None or getattr(ctx.session, "protocol_version", None) != "2026-07-28":
+            return False
+        capabilities = getattr(ctx.session, "client_capabilities", None)
+        elicitation = getattr(capabilities, "elicitation", None)
+        return getattr(elicitation, "form", None) is not None
+
+    def _authorise_mrtr(
+        self,
+        ctx: Any,
+        name: str,
+        plan: CallPlan,
+        argument_names: Tuple[str, ...],
+        *,
+        input_responses: Optional[Mapping[str, Any]],
+        request_state: Optional[str],
+        review: Optional[Dict[str, Any]],
+        snapshot_digest: Optional[str],
+    ) -> Optional[types.CallToolResult | types.InputRequiredResult]:
+        """Issue or consume an MCP 2026 ``input_required`` approval challenge."""
+        client = current_client.get()
+        if request_state is None and input_responses is None:
+            record = self.approvals.request(
+                name,
+                plan.action,
+                plan.arguments,
+                review=review,
+                snapshot_digest=snapshot_digest,
+                mrtr_client=client,
+            )
+            self.audit.record(
+                name, self.profile_name, "approval-required", 0, argument_names
+            )
+            self.logger.info("APPROVAL PENDING %s (MCP elicitation)", record["id"])
+            summary = summarize(name, plan.action, plan.arguments)
+            return types.InputRequiredResult(
+                input_requests={
+                    "approval": types.ElicitRequest(
+                        params=types.ElicitRequestFormParams(
+                            message=(
+                                "Approve this destructive Workspace Operator action?\n\n"
+                                f"{summary}\n\n"
+                                "The action will run once and is bound to these arguments. "
+                                f"The request expires at {record['expires_at']}."
+                            ),
+                            requested_schema={
+                                "type": "object",
+                                "properties": {
+                                    "approve": {
+                                        "type": "boolean",
+                                        "title": "Approve once",
+                                        "description": "Run this exact destructive action once.",
+                                    }
+                                },
+                                "required": ["approve"],
+                            },
+                        )
+                    )
+                },
+                request_state=record["mrtr_state"],
+            )
+
+        if (
+            not request_state
+            or not isinstance(input_responses, Mapping)
+            or set(input_responses) != {"approval"}
+        ):
+            self.audit.record(
+                name, self.profile_name, "approval-rejected", 0, argument_names,
+                error="Invalid multi-round-trip approval response",
+            )
+            return _error(
+                "Approval response is incomplete or does not match the challenge. "
+                "The action was not executed."
+            )
+
+        response = input_responses["approval"]
+        response_action = getattr(response, "action", None)
+        content = getattr(response, "content", None) or {}
+        if response_action == "accept" and content.get("approve") is True:
+            decision = "approved"
+        elif response_action == "cancel":
+            decision = "cancelled"
+        else:
+            decision = "declined"
+
+        ok, reason = self.approvals.consume_mrtr(
+            request_state,
+            client,
+            decision,
+            name,
+            plan.action,
+            plan.arguments,
+            review=review,
+            snapshot_digest=snapshot_digest,
+        )
+        if not ok:
+            self.audit.record(
+                name, self.profile_name, "approval-rejected", 0, argument_names,
+                error=reason,
+            )
+            return _error(f"Approval could not be used: {reason} The action was not executed.")
+        if decision != "approved":
+            self.audit.record(
+                name, self.profile_name, f"approval-{decision}", 0, argument_names
+            )
+            return _message(
+                "The user did not approve this action; nothing was changed. "
+                "Do not retry unless the user asks."
+            )
+        plan.arguments["confirm"] = True
+        self.audit.record(
+            name, self.profile_name, "approved-in-chat", 0, argument_names
+        )
+        return None
+
     async def _elicit_approval(
         self, ctx: Any, name: str, plan: CallPlan, argument_names: Tuple[str, ...]
     ) -> Optional[str]:
         """Ask the human in the client UI when the client supports elicitation."""
-        if ctx is None:
+        if ctx is None or getattr(ctx.session, "protocol_version", None) == "2026-07-28":
             return None
         try:
             capabilities = getattr(ctx.session, "client_capabilities", None)
@@ -213,13 +330,39 @@ class ToolRouter:
         name: str,
         plan: CallPlan,
         argument_names: Tuple[str, ...],
-        *, review: Optional[Dict[str, Any]] = None, snapshot_digest: Optional[str] = None,
-    ) -> Optional[types.CallToolResult]:
+        *,
+        review: Optional[Dict[str, Any]] = None,
+        snapshot_digest: Optional[str] = None,
+        input_responses: Optional[Mapping[str, Any]] = None,
+        request_state: Optional[str] = None,
+    ) -> Optional[types.CallToolResult | types.InputRequiredResult]:
         """Human approval for a destructive call; ``None`` means "approved, go on"."""
         audit, profile_name, approvals = self.audit, self.profile_name, self.approvals
         browser_wait = self.config.approval_browser_wait if self._browser_mode() else 0
+        simple_review = review is None and snapshot_digest is None
+        modern_form = self._modern_form(ctx)
+        if (
+            simple_review
+            and not plan.arguments.get("approval_id")
+            and modern_form
+        ):
+            return self._authorise_mrtr(
+                ctx,
+                name,
+                plan,
+                argument_names,
+                input_responses=input_responses,
+                request_state=request_state,
+                review=review,
+                snapshot_digest=snapshot_digest,
+            )
+        if input_responses is not None or request_state is not None:
+            return _error(
+                "The approval response does not match this operation or client. "
+                "The action was not executed; request a new approval."
+            )
         # Compact elicitation has no full preview; reviewed operations use the queue.
-        elicitation = None if browser_wait or review is not None or snapshot_digest is not None else await self._elicit_approval(
+        elicitation = None if browser_wait or not simple_review else await self._elicit_approval(
             ctx, name, plan, argument_names
         )
         if elicitation == "approved":
@@ -428,8 +571,14 @@ class ToolRouter:
     # ------------------------------------------------------------------ entry
 
     async def handle(
-        self, name: str, arguments: Optional[Dict[str, Any]], ctx: Any = None
-    ) -> types.CallToolResult:
+        self,
+        name: str,
+        arguments: Optional[Dict[str, Any]],
+        ctx: Any = None,
+        *,
+        input_responses: Optional[Mapping[str, Any]] = None,
+        request_state: Optional[str] = None,
+    ) -> types.CallToolResult | types.InputRequiredResult:
         if not arguments:
             arguments = {}
         if name == "move_file" or (name == "drive_write" and arguments.get("action") == "move"):
@@ -523,7 +672,16 @@ class ToolRouter:
             return _error(f"Could not prepare the operation: {reason}")
 
         if spec.safety is Safety.DESTRUCTIVE or review is not None or snapshot is not None:
-            denied = await self._authorise(ctx, name, plan, argument_names, review=review, snapshot_digest=digest)
+            denied = await self._authorise(
+                ctx,
+                name,
+                plan,
+                argument_names,
+                review=review,
+                snapshot_digest=digest,
+                input_responses=input_responses,
+                request_state=request_state,
+            )
             if denied is not None:
                 return denied
 

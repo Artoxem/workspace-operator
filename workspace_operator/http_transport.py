@@ -407,12 +407,31 @@ def _review_csv(review: Dict[str, Any]) -> bytes:
 
 def _review_page(record: Dict[str, Any], approval_id: str, secret: str, show_all: bool, page: int) -> str:
     status = record.get("status", "?")
+    status_text = {
+        "pending": "Waiting for your decision",
+        "approved": "Approved — the agent may now continue",
+        "denied": "Denied — nothing was changed",
+        "used": "Approval used — the action may already be running",
+    }.get(status, status)
+    undo_text = "No automatic undo is available for this request."
+    if record.get("tool") == "bulk_run":
+        operation = str((record.get("review") or {}).get("operation", ""))
+        undo_text = {
+            "trash": (
+                "Undo: bulk_undo can restore successfully processed items after completion."
+            ),
+            "rename": "Undo: bulk_undo can restore previous names after completion.",
+            "move": (
+                "Reversal requires a new reviewed move plan; use bulk_result to find "
+                "the previous folders."
+            ),
+        }.get(operation, undo_text)
     action_forms = ""
     if status == "pending":
         action_forms = f"""
         <form method="post" action="/approvals/{_esc(approval_id)}/approve">
           <input type="hidden" name="k" value="{_esc(secret)}">
-          <button class="approve" type="submit">APPROVE</button>
+          <button class="approve" type="submit" aria-label="APPROVE once">Approve once</button>
         </form>
         <form method="post" action="/approvals/{_esc(approval_id)}/deny">
           <input type="hidden" name="k" value="{_esc(secret)}">
@@ -442,12 +461,14 @@ form{{display:inline-block;margin:8px 8px 0 0}} button{{font:inherit;cursor:poin
 </style>
 <h1>Workspace Operator · approval</h1>
 <div class="card">
+<p>Requested by <b>Workspace Operator</b> <span class="dim">· local approval, not a Google consent screen</span></p>
 <p><span class="dim">action</span> {_esc(record.get("summary", ""))}</p>
-<p><span class="dim">status</span> {_esc(status)} · <span class="dim">expires</span> {_esc(record.get("expires_at", ""))}</p>
+<p><span class="dim">status</span> {_esc(status_text)} · <span class="dim">expires</span> {_esc(record.get("expires_at", ""))}</p>
+<p class="dim">{_esc(undo_text)}</p>
 {review}
 {action_forms}
-<p class="dim">Approve allows exactly what is listed above. If the chat still waits, it resumes by itself; otherwise tell the agent your decision.</p>
-<p class="dim">request {_esc(approval_id)}</p>
+<p class="dim">Approve once allows exactly what is listed above. If the chat still waits, it resumes by itself; otherwise tell the agent your decision.</p>
+<details><summary>Technical details</summary><p class="dim">request {_esc(approval_id)}</p></details>
 </div>"""
 
 
