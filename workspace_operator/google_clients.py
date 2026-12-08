@@ -97,7 +97,7 @@ def mcp_call(
 ) -> Dict[str, Any]:
     """Call one Google managed MCP tool without silently switching backends."""
     url = f"https://{service}mcp.googleapis.com/mcp/v1"
-    payload = {
+    payload: Dict[str, Any] = {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
