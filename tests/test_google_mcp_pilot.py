@@ -1,0 +1,189 @@
+"""Pilot routing through Google's managed Workspace MCP endpoints."""
+
+import json
+import logging
+import os
+from unittest import mock
+
+import pytest
+
+import workspace_operator.google_clients as google_clients
+from workspace_operator.config import Config, load_config
+from workspace_operator.handlers.calendar import list_calendars_handler
+from workspace_operator.handlers.drive import drive_search_advanced_handler
+from workspace_operator.handlers.gmail_labels import list_labels_handler
+
+LOGGER = logging.getLogger("test.google-mcp-pilot")
+
+
+def mcp_config() -> Config:
+    return Config(
+        client_secrets_file="x",
+        token_file="x",
+        backup_dir="x",
+        log_file=None,
+        mcp_auth_token=None,
+        scopes=[],
+        google_backend="mcp",
+    )
+
+
+def test_mcp_call_returns_structured_content():
+    config = mcp_config()
+    response = mock.Mock(status_code=200)
+    response.json.return_value = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {"structuredContent": {"calendars": []}, "content": []},
+    }
+    session = mock.MagicMock()
+    session.__enter__.return_value = session
+    session.post.return_value = response
+
+    with mock.patch.object(google_clients, "credentials", return_value=object()), mock.patch(
+        "workspace_operator.google_clients.AuthorizedSession",
+        create=True,
+        return_value=session,
+    ):
+        result = google_clients.mcp_call(config, "calendar", "list_calendars")
+
+    assert result == {"calendars": []}
+    session.post.assert_called_once()
+    request = session.post.call_args
+    assert request.args[0] == "https://calendarmcp.googleapis.com/mcp/v1"
+    assert request.kwargs["json"] == {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "list_calendars", "arguments": {}},
+    }
+
+
+def test_mcp_call_surfaces_tool_errors():
+    response = mock.Mock(status_code=403)
+    response.json.return_value = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+            "isError": True,
+            "content": [{"type": "text", "text": "Calendar MCP API is disabled"}],
+        },
+    }
+    session = mock.MagicMock()
+    session.__enter__.return_value = session
+    session.post.return_value = response
+
+    with mock.patch.object(google_clients, "credentials", return_value=object()), mock.patch(
+        "workspace_operator.google_clients.AuthorizedSession",
+        create=True,
+        return_value=session,
+    ), pytest.raises(RuntimeError, match="Calendar MCP API is disabled"):
+        google_clients.mcp_call(mcp_config(), "calendar", "list_calendars")
+
+
+def test_calendar_list_uses_mcp_without_calling_rest():
+    config = mcp_config()
+    with mock.patch(
+        "workspace_operator.handlers.calendar.mcp_call",
+        create=True,
+        return_value={"calendars": [{"id": "primary", "summary": "Work"}]},
+    ) as call, mock.patch(
+        "workspace_operator.handlers.calendar.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = list_calendars_handler(config, LOGGER)
+
+    assert "Calendars (1):" in result
+    assert "Work" in result
+    assert "ID: primary" in result
+    call.assert_called_once_with(config, "calendar", "list_calendars")
+
+
+def test_calendar_mcp_error_does_not_fall_back_to_rest():
+    config = mcp_config()
+    with mock.patch(
+        "workspace_operator.handlers.calendar.mcp_call",
+        create=True,
+        side_effect=RuntimeError("MCP unavailable"),
+    ), mock.patch("workspace_operator.handlers.calendar.api_client") as rest:
+        result = list_calendars_handler(config, LOGGER)
+
+    assert result == "Error listing calendars: MCP unavailable"
+    rest.assert_not_called()
+
+
+def test_gmail_labels_uses_mcp_field_names_without_calling_rest():
+    config = mcp_config()
+    with mock.patch(
+        "workspace_operator.handlers.gmail_labels.mcp_call",
+        create=True,
+        return_value={
+            "labels": [
+                {"labelId": "INBOX", "name": "INBOX", "labelType": "SYSTEM"},
+                {"labelId": "Label_7", "name": "Projects", "labelType": "USER"},
+            ]
+        },
+    ) as call, mock.patch(
+        "workspace_operator.handlers.gmail_labels.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = list_labels_handler(config, LOGGER)
+
+    assert "Labels (2):" in result
+    assert "Projects (ID: Label_7)" in result
+    assert "INBOX (ID: INBOX)" in result
+    call.assert_called_once_with(config, "gmail", "list_labels")
+
+
+def test_drive_search_preserves_query_and_limit_on_mcp():
+    config = mcp_config()
+    with mock.patch(
+        "workspace_operator.handlers.drive.mcp_call",
+        create=True,
+        return_value={
+            "files": [
+                {
+                    "id": "f1",
+                    "title": "Roadmap",
+                    "mimeType": "application/vnd.google-apps.document",
+                    "owner": "owner@example.com",
+                    "modifiedTime": "2026-12-08T10:00:00Z",
+                }
+            ]
+        },
+    ) as call, mock.patch(
+        "workspace_operator.handlers.drive.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = drive_search_advanced_handler(config, LOGGER, "trashed = false", 500)
+
+    assert "Roadmap" in result
+    assert "ID: f1" in result
+    assert "owner=owner@example.com" in result
+    call.assert_called_once_with(
+        config,
+        "drive",
+        "search_files",
+        {
+            "query": "trashed = false",
+            "pageSize": 100,
+            "excludeContentSnippets": True,
+        },
+    )
+
+
+def test_google_backend_loads_from_config_file(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"google_backend": "mcp"}), encoding="utf-8")
+    with mock.patch.dict(os.environ, {}, clear=True):
+        config = load_config(str(path))
+    assert config.google_backend == "mcp"
+
+
+def test_google_backend_rejects_unknown_values(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"google_backend": "auto"}), encoding="utf-8")
+    with mock.patch.dict(os.environ, {}, clear=True), pytest.raises(
+        ValueError, match="google_backend"
+    ):
+        load_config(str(path))

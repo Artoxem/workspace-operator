@@ -2,7 +2,7 @@ import logging
 from typing import Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 from ..security import validate_email
 from ..text import format_timestamp
 
@@ -110,18 +110,39 @@ def drive_search_advanced_handler(
 ) -> str:
     """Advanced Drive search with query and limit."""
     try:
-        service = api_client(config, 'drive', 'v3')
-
         if not query:
             return "Error: Query is required."
+        page_size = min(max(limit, 1), 100)
+        if config.google_backend == "mcp":
+            results = mcp_call(
+                config,
+                "drive",
+                "search_files",
+                {
+                    "query": query,
+                    "pageSize": page_size,
+                    "excludeContentSnippets": True,
+                },
+            )
+            items = [
+                {
+                    "id": item.get("id"),
+                    "name": item.get("title") or item.get("name"),
+                    "mimeType": item.get("mimeType"),
+                    "owners": [{"emailAddress": item["owner"]}] if item.get("owner") else [],
+                    "modifiedTime": item.get("modifiedTime"),
+                }
+                for item in results.get("files", [])
+            ]
+        else:
+            service = api_client(config, 'drive', 'v3')
+            results = service.files().list(
+                q=query,
+                pageSize=page_size,
+                fields="files(id, name, mimeType, owners, modifiedTime)",
+            ).execute()
+            items = results.get("files", [])
 
-        results = service.files().list(
-            q=query,
-            pageSize=min(max(limit, 1), 100),
-            fields="files(id, name, mimeType, owners, modifiedTime)",
-        ).execute()
-
-        items = results.get("files", [])
         if not items:
             return "No files found."
 

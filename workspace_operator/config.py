@@ -75,6 +75,9 @@ class Config:
     # decision only while ``approvals watch`` is demonstrably alive. Off by
     # default so stdio deployments keep the plain approval_id flow.
     approval_helper_heartbeat: bool = False
+    # REST remains the pilot default. ``mcp`` opts supported operations into
+    # Google's managed /mcp/v1 endpoints; errors never silently fall back.
+    google_backend: str = "rest"
 
 
 def _default_path(*parts: str) -> str:
@@ -189,6 +192,14 @@ def load_config(
 
     scopes = file_config.get("scopes") or DEFAULT_SCOPES
     scopes = list(scopes)
+
+    google_backend = str(
+        os.environ.get(
+            "MCP_GOOGLE_BACKEND", file_config.get("google_backend", "rest")
+        )
+    ).strip().lower()
+    if google_backend not in {"rest", "mcp"}:
+        raise ValueError("google_backend must be 'rest' or 'mcp'")
 
     log_level_str = os.environ.get(
         "GOOGLE_LOG_LEVEL", str(file_config.get("log_level", "INFO"))
@@ -324,4 +335,5 @@ def load_config(
         config_file=config_file,
         config_source=source,
         approval_helper_heartbeat=approval_helper_heartbeat,
+        google_backend=google_backend,
     )

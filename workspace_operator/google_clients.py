@@ -18,10 +18,12 @@ or when the token file changed on disk.
 
 from __future__ import annotations
 
+import json
 import threading
 import weakref
 from typing import Any, Dict, Optional, Tuple
 
+from google.auth.transport.requests import AuthorizedSession
 from googleapiclient import discovery
 
 from . import auth as auth_module
@@ -85,6 +87,68 @@ def credentials(config: Config):
             creds,
         )
     return creds
+
+
+def mcp_call(
+    config: Config,
+    service: str,
+    tool: str,
+    arguments: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Call one Google managed MCP tool without silently switching backends."""
+    url = f"https://{service}mcp.googleapis.com/mcp/v1"
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments or {}},
+    }
+    with AuthorizedSession(credentials(config)) as session:
+        response = session.post(
+            url,
+            json=payload,
+            headers={"Accept": "application/json, text/event-stream"},
+            timeout=60,
+        )
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Google MCP {service}/{tool} returned non-JSON HTTP {response.status_code}"
+        ) from exc
+
+    if data.get("error"):
+        error = data["error"]
+        message = error.get("message", str(error)) if isinstance(error, dict) else str(error)
+        raise RuntimeError(f"Google MCP {service}/{tool}: {message}")
+    result = data.get("result")
+    if not isinstance(result, dict):
+        raise RuntimeError(
+            f"Google MCP {service}/{tool} returned no result (HTTP {response.status_code})"
+        )
+    if result.get("isError"):
+        message = "; ".join(
+            str(block.get("text", ""))
+            for block in result.get("content", [])
+            if isinstance(block, dict) and block.get("text")
+        ) or f"HTTP {response.status_code}"
+        raise RuntimeError(f"Google MCP {service}/{tool}: {message}")
+    if response.status_code != 200:
+        raise RuntimeError(
+            f"Google MCP {service}/{tool} returned HTTP {response.status_code}"
+        )
+    structured = result.get("structuredContent")
+    if isinstance(structured, dict):
+        return structured
+    for block in result.get("content", []):
+        if isinstance(block, dict) and isinstance(block.get("text"), str):
+            try:
+                parsed = json.loads(block["text"])
+            except ValueError:
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+    raise RuntimeError(f"Google MCP {service}/{tool} returned no structured content")
 
 
 def api_client(config: Config, api: str, version: str, **kwargs: Any):

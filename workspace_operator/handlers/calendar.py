@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 from ..security import validate_email
 from ..text import clean_text
 
@@ -144,17 +144,22 @@ def calendar_create_meeting_handler(
 
 def list_calendars_handler(config: Config, logger: logging.Logger) -> str:
     try:
-        service = api_client(config, 'calendar', 'v3')
-        result = service.calendarList().list().execute()
-        items = result.get("items", [])
+        if config.google_backend == "mcp":
+            result = mcp_call(config, "calendar", "list_calendars")
+            items = result.get("calendars", [])
+        else:
+            service = api_client(config, 'calendar', 'v3')
+            result = service.calendarList().list().execute()
+            items = result.get("items", [])
         if not items:
             return "No calendars found."
 
         lines = [f"Calendars ({len(items)}):"]
         for item in items:
             primary = " [primary]" if item.get("primary") else ""
-            access = item.get("accessRole", "?")
-            lines.append(f"- {item.get('summary')} ({access}){primary} — ID: {item.get('id')}")
+            role = item.get("accessRole")
+            access = f" ({role})" if role else ""
+            lines.append(f"- {item.get('summary')}{access}{primary} — ID: {item.get('id')}")
         return "\n".join(lines)
     except Exception as e:
         return f"Error listing calendars: {str(e)}"

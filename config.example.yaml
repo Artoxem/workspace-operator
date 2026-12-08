@@ -23,6 +23,10 @@ log_level: "INFO"
 #   read-only  — only read tools (search, read, list, export)
 # Can also be set via MCP_TOOL_PROFILE.
 tool_profile: "core"
+# Pilot: "mcp" routes calendar list_calendars, Gmail list_labels and Drive
+# search through Google's managed /mcp/v1. Other operations stay on REST.
+# Errors never switch backends implicitly. Env override: MCP_GOOGLE_BACKEND.
+google_backend: "rest"  # rest | mcp
 # approval_dir: "~/.google/approvals"   # optional; this is the default (human approval queue)
 approval_ttl: 900
 approval_url: "http://127.0.0.1:8765"  # browser page base; the published port in Docker
