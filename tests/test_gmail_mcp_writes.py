@@ -229,7 +229,7 @@ def test_delete_draft_is_explicitly_unsupported_without_rest():
     ):
         result = delete_draft_handler(mcp_config(), LOGGER, "d1", confirm=True)
 
-    assert "does not provide delete_draft" in result
+    assert "cannot trash a draft" in result
     assert "internal legacy" in result
     call.assert_not_called()
 

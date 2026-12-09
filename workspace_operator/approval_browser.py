@@ -107,7 +107,7 @@ def _reexec_with_current_code() -> None:
     """Replace this process with a fresh import of the current package."""
     print("Approval watcher code changed; restarting with the new version.", flush=True)
     os.environ[REEXEC_ENV] = "1"
-    os.execv(  # noqa: S606 - deliberate in-place restart of this helper
+    os.execv(  # noqa: S606  # nosec B606
         sys.executable,
         [sys.executable, "-m", "workspace_operator", *sys.argv[1:]],
     )

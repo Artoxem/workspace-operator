@@ -90,7 +90,7 @@ def delete_draft_handler(config: Config, logger: logging.Logger, draft_id: str, 
             return "Error: draft_id is required."
         if config.google_backend == "mcp":
             return (
-                "Error deleting draft: Google Gmail MCP does not provide delete_draft. "
+                "Error deleting draft: Gmail MCP cannot trash a draft. "
                 "Delete it in Gmail or use google_backend=rest only for an eligible "
                 "internal legacy deployment."
             )
