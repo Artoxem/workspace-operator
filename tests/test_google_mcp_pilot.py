@@ -14,6 +14,7 @@ from workspace_operator.handlers.calendar import (
     list_calendars_handler,
     list_events_handler,
 )
+from workspace_operator.handlers.docs import read_doc_handler
 from workspace_operator.handlers.drive import (
     drive_list_permissions_handler,
     drive_search_advanced_handler,
@@ -25,6 +26,10 @@ from workspace_operator.handlers.gmail_labels import list_labels_handler
 from workspace_operator.handlers.gmail_threads import (
     _format_mcp_thread,
     gmail_get_thread_handler,
+)
+from workspace_operator.handlers.sheets import (
+    get_spreadsheet_meta_handler,
+    read_sheet_handler,
 )
 from workspace_operator.handlers.tasks import (
     tasks_list_handler,
@@ -495,6 +500,93 @@ def test_tasks_list_uses_mcp_filters_and_default_id():
         {
             "filter": {"taskListId": "~default", "state": "ALL"},
             "pageSize": 10,
+        },
+        logger=LOGGER,
+    )
+
+def test_docs_read_uses_mcp_tabs_without_rest():
+    sample = {
+        "content": {
+            "title": "Plan",
+            "tabs": [
+                {
+                    "documentTab": {
+                        "body": {
+                            "content": [
+                                {
+                                    "paragraph": {
+                                        "elements": [{"textRun": {"content": "Hello docs"}}]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            ],
+        }
+    }
+    with mock.patch(
+        "workspace_operator.handlers.docs.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.docs.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = read_doc_handler(mcp_config(), LOGGER, "doc1")
+
+    assert "Document Content (Plan):" in result
+    assert "Hello docs" in result
+    call.assert_called_once_with(
+        mcp_config(), "docs", "read_doc", {"documentId": "doc1"}, logger=LOGGER
+    )
+
+
+def test_sheets_read_values_use_mcp_without_rest():
+    sample = {"range": "Sheet1!A1:B2", "values": [["a", "b"], ["c", "d"]]}
+    with mock.patch(
+        "workspace_operator.handlers.sheets.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.sheets.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = read_sheet_handler(mcp_config(), LOGGER, "sheet1", "Sheet1!A1:B2")
+
+    assert "Data from sheet (range Sheet1!A1:B2):" in result
+    assert "| a | b |" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "sheets",
+        "get_values",
+        {"spreadsheetId": "sheet1", "range": "Sheet1!A1:B2"},
+        logger=LOGGER,
+    )
+
+
+def test_sheets_meta_uses_mcp_without_rest():
+    sample = {
+        "content": {
+            "properties": {"title": "Budget"},
+            "sheets": [
+                {"properties": {"title": "2026", "sheetId": 42}},
+            ],
+        }
+    }
+    with mock.patch(
+        "workspace_operator.handlers.sheets.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.sheets.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = get_spreadsheet_meta_handler(mcp_config(), LOGGER, "sheet1")
+
+    assert "Spreadsheet: Budget (ID: sheet1)" in result
+    assert "- 2026 (ID: 42)" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "sheets",
+        "get_spreadsheet",
+        {
+            "spreadsheetId": "sheet1",
+            "fields": ["properties.title", "sheets.properties"],
         },
         logger=LOGGER,
     )

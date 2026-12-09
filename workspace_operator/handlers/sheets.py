@@ -3,17 +3,27 @@ import re
 from typing import List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 
 
 def read_sheet_handler(config: Config, logger: logging.Logger, spreadsheet_id: str, range_name: str) -> str:
     try:
-        service = api_client(config, 'sheets', 'v4')
-
-        sheet = service.spreadsheets()
-        result = sheet.values().get(
-            spreadsheetId=spreadsheet_id, range=range_name
-        ).execute()
+        if config.google_backend == "mcp":
+            result = mcp_call(
+                config,
+                "sheets",
+                "get_values",
+                {"spreadsheetId": spreadsheet_id, "range": range_name},
+                logger=logger,
+            )
+        else:
+            service = api_client(config, 'sheets', 'v4')
+            result = (
+                service.spreadsheets()
+                .values()
+                .get(spreadsheetId=spreadsheet_id, range=range_name)
+                .execute()
+            )
         values = result.get("values", [])
 
         if not values:
@@ -412,11 +422,23 @@ def get_spreadsheet_meta_handler(
     config: Config, logger: logging.Logger, spreadsheet_id: str
 ) -> str:
     try:
-        service = api_client(config, 'sheets', 'v4')
-
-        sheet_metadata = service.spreadsheets().get(
-            spreadsheetId=spreadsheet_id
-        ).execute()
+        if config.google_backend == "mcp":
+            result = mcp_call(
+                config,
+                "sheets",
+                "get_spreadsheet",
+                {
+                    "spreadsheetId": spreadsheet_id,
+                    "fields": ["properties.title", "sheets.properties"],
+                },
+                logger=logger,
+            )
+            sheet_metadata = result.get("content") or {}
+        else:
+            service = api_client(config, 'sheets', 'v4')
+            sheet_metadata = (
+                service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+            )
         properties = sheet_metadata.get("properties", {})
         sheets = sheet_metadata.get("sheets", [])
 

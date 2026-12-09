@@ -1,7 +1,7 @@
 import logging
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 from ..text import clean_text
 
 
@@ -29,24 +29,44 @@ def _table_text(table: dict) -> str:
     return "\n".join(lines)
 
 
-def document_to_text(document: dict) -> str:
-    """Flatten a Google Docs document body, including tables."""
+def _body_blocks(body: dict) -> list[str]:
     blocks = []
-    for item in document.get("body", {}).get("content", []):
+    for item in body.get("content", []):
         if "paragraph" in item:
             blocks.append(_paragraph_text(item["paragraph"]))
         elif "table" in item:
             blocks.append(_table_text(item["table"]))
+    return blocks
+
+
+def document_to_text(document: dict) -> str:
+    """Flatten a Google Docs document, including newer tabs and tables."""
+    blocks = []
+    tabs = document.get("tabs") or []
+    if tabs:
+        for tab in tabs:
+            tab_body = (tab.get("documentTab") or {}).get("body") or {}
+            blocks.extend(_body_blocks(tab_body))
+    else:
+        blocks.extend(_body_blocks(document.get("body") or {}))
     return clean_text("\n".join(blocks))
 
 
 def read_doc_handler(config: Config, logger: logging.Logger, document_id: str) -> str:
     try:
-        service = api_client(config, 'docs', 'v1')
-
-        document = service.documents().get(documentId=document_id).execute()
+        if config.google_backend == "mcp":
+            result = mcp_call(
+                config,
+                "docs",
+                "read_doc",
+                {"documentId": document_id},
+                logger=logger,
+            )
+            document = result.get("content") or {}
+        else:
+            service = api_client(config, 'docs', 'v1')
+            document = service.documents().get(documentId=document_id).execute()
         text = document_to_text(document) or "(the document has no readable text)"
-
         return f"Document Content ({document.get('title')}):\n\n{text}"
     except Exception as e:
         return f"Error reading document: {str(e)}"
