@@ -4,7 +4,7 @@ import logging
 from typing import List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 
 
 def _gmail(config: Config):
@@ -13,7 +13,10 @@ def _gmail(config: Config):
 
 def list_filters_handler(config: Config, logger: logging.Logger) -> str:
     try:
-        result = _gmail(config).users().settings().filters().list(userId="me").execute()
+        if config.google_backend == "mcp":
+            result = mcp_call(config, "gmail", "list_filters", {}, logger=logger)
+        else:
+            result = _gmail(config).users().settings().filters().list(userId="me").execute()
         filters = result.get("filter", []) or result.get("filters", [])
         if not filters:
             return "No filters configured."

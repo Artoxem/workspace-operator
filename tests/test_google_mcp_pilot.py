@@ -20,6 +20,7 @@ from workspace_operator.handlers.drive import (
 )
 from workspace_operator.handlers.drive_extra import get_metadata_handler
 from workspace_operator.handlers.gmail import read_email_handler
+from workspace_operator.handlers.gmail_filters import list_filters_handler
 from workspace_operator.handlers.gmail_labels import list_labels_handler
 from workspace_operator.handlers.gmail_threads import (
     _format_mcp_thread,
@@ -415,3 +416,26 @@ def test_drive_permissions_use_mcp_without_rest():
         {"fileId": "f1"},
         logger=LOGGER,
     )
+
+def test_gmail_filters_use_mcp_without_rest():
+    sample = {
+        "filters": [
+            {
+                "id": "f1",
+                "criteria": {"from": "boss@example.com"},
+                "action": {"addLabelIds": ["Label_1"]},
+            }
+        ]
+    }
+    with mock.patch(
+        "workspace_operator.handlers.gmail_filters.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.gmail_filters.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = list_filters_handler(mcp_config(), LOGGER)
+
+    assert "Filters (1):" in result
+    assert "from=boss@example.com" in result
+    assert "addLabelIds=['Label_1']" in result
+    call.assert_called_once_with(mcp_config(), "gmail", "list_filters", {}, logger=LOGGER)
