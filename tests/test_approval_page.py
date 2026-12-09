@@ -15,7 +15,10 @@ BASE = "http://127.0.0.1:8765"
 
 
 def make_config(folder):
-    return Config("x", "x", folder, None, "t", [], approval_dir=folder, scope_routing=False, tool_profile="full")
+    return Config(
+        "x", "x", folder, None, "t", [],
+        approval_dir=folder, bulk_dir=folder, scope_routing=False, tool_profile="full",
+    )
 
 
 def move_review(count):
@@ -169,6 +172,55 @@ def test_gmail_plan_page_lists_senders_subjects_and_snippets(tmp_path):
     assert "Your invoice is ready" in page
     assert "Showing the first 2 of 3" in page
     assert "show all 3 messages" in page
+
+
+def test_gmail_review_lists_and_exports_every_message(page):
+    """The sample supplies subjects; show all and the CSV must still cover the plan."""
+    from workspace_operator.bulk.models import Plan
+    from workspace_operator.bulk.review import review_for
+
+    client, queue, _ = page
+    total, preview = 28, 5
+    plan = Plan(
+        "bp_gmail", "gmail", "trash", {}, {"query": "from:newsletter@example.test"},
+        "2026-01-01T00:00:00+00:00", "2099-01-01T00:00:00+00:00",
+        items=[
+            {"id": f"MSG-{index:04d}", "name": "", "size": 0, "mimeType": "message/rfc822"}
+            for index in range(total)
+        ],
+        sample=[
+            {"id": f"MSG-{index:04d}", "subject": f"Offer {index}",
+             "from": f"Sender {index} <sender{index}@example.test>",
+             "snippet": f"Preview text {index}"}
+            for index in range(preview)
+        ],
+    )
+    review = review_for(plan)
+    assert len(review["items"]) == total, "the review must cover the plan, not the sample"
+    assert review["total"] == total and review["preview"] == preview
+
+    record = queue.request("bulk_run", None, {"plan_id": "bp_x"}, review=review)
+    compact, secret = request_page(client, queue, record)
+    assert "Delete <b>28</b> message(s)" in compact.text
+    assert "Showing the first 5 of 28" in compact.text
+    assert "… and 23 more" in compact.text
+    assert "show all 28 messages" in compact.text
+    assert compact.text.count("<tr><td class='name'>") == preview
+
+    full, _ = request_page(client, queue, record, "&all=1")
+    assert full.text.count("<tr><td class='name'>") == total
+    assert "Subjects and senders are fetched for the first 5" in full.text
+    assert "Offer 4" in full.text and "message MSG-0027" in full.text
+
+    response = client.get(f"/approvals/{record['id']}/manifest.csv?k={secret}")
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert len(rows) == total
+    assert [row["id"] for row in rows] == [f"MSG-{index:04d}" for index in range(total)]
+    assert rows[0]["name"] == "Offer 0"
+    assert rows[-1]["name"] == "message MSG-0027"
+
+    # Every row carries the same fingerprint: the list you checked is the one that runs.
+    assert len({row["fingerprint"] for row in rows}) == 1
 
 
 def test_upload_review_shows_size_and_type_without_ids(page):

@@ -206,6 +206,7 @@ def plan_bulk(
         )
 
     store.cleanup_plans(config)
+    sample_size = max(1, min(int(sample or 5), 20))
     allow_shared = bool(getattr(config, "bulk_allow_shared_drives", False))
     try:
         creds = get_creds(config)
@@ -215,6 +216,7 @@ def plan_bulk(
                 selector,
                 max_items=cap,
                 logger=logger,
+                sample_size=sample_size,
             )
         else:
             drive_selector = dict(selector)
@@ -281,7 +283,6 @@ def plan_bulk(
         options["target_folder_id"] = destination["id"]
         options["move_destination"] = destination
 
-    sample_size = max(1, min(int(sample or 5), 20))
     if resolved.get("sample"):
         sample_items = resolved["sample"][:sample_size]
     else:

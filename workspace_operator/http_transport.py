@@ -316,12 +316,37 @@ def _review_html(
     noun = "message(s)" if sampled else ("item(s)" if review.get("operation") == "trash" else "file(s)")
     plural = noun.replace("(s)", "s")
     note = f"<p class='dim'>{_esc(review['note'])}</p>" if review.get("note") else ""
-    sample_notice = (
-        f"<p class='warn'>Showing the first {len(items)} of {total} matches. "
-        "Every matching message is affected — narrow the selector for a shorter list.</p>"
-        if sampled and total > len(items)
-        else ""
-    )
+    # Gmail reviews list every message but carry subject/sender metadata only for
+    # the leading sample, so the compact page previews that many and the full page
+    # spells out the rest.
+    preview_count = len(items)
+    if sampled:
+        try:
+            preview_count = max(0, min(len(items), int(review.get("preview", len(items)))))
+        except (TypeError, ValueError):
+            preview_count = len(items)
+    affected = "Every matching message is affected — narrow the selector for a shorter list."
+    sample_notice = ""
+    if sampled and total > preview_count:
+        if show_all:
+            if preview_count:
+                sample_notice = (
+                    f"<p class='warn'>Subjects and senders are fetched for the first "
+                    f"{preview_count} matches; the rest are listed by message id. {affected}</p>"
+                )
+            else:
+                sample_notice = (
+                    "<p class='warn'>No subject preview is available for this request; "
+                    f"messages are listed by id. {affected}</p>"
+                )
+        elif preview_count:
+            sample_notice = (
+                f"<p class='warn'>Showing the first {preview_count} of {total} matches. {affected}</p>"
+            )
+        else:
+            sample_notice = (
+                f"<p class='warn'>No subject preview is available for this request. {affected}</p>"
+            )
     head = (
         f"<p class='head'>{verb} <b>{total}</b> {noun}{f' · {size}' if size else ''} → "
         f"<b>{_esc(destination.get('name'))}</b>{dest_id}{drive}</p>"
@@ -335,8 +360,12 @@ def _review_html(
         body = _review_table(_review_rows(slice_, upload=upload, with_source=True), with_source=True)
         nav = _page_links(approval_id, secret, page, pages)
     elif sampled:
-        # A Gmail sample is already short: show every entry with its sender.
-        body = _review_table(_review_rows(items, upload=upload, with_source=True), with_source=True)
+        # The compact page previews the sample; "show all" opens every message.
+        hidden = len(items) - preview_count
+        rows = _review_rows(items[:preview_count], upload=upload, with_source=True)
+        if hidden and preview_count:
+            rows += f"<tr><td class='dim'>… and {hidden} more</td></tr>"
+        body = _review_table(rows, with_source=True) if rows else ""
         nav = (
             f"<nav><a href='/approvals/{quote(approval_id)}?k={quote(secret, safe='')}&all=1'>"
             f"show all {total} {plural}</a> · "

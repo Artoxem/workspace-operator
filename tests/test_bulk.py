@@ -142,6 +142,21 @@ class GmailActionTests(unittest.TestCase):
             self.assertEqual(payload["matched"], 2)
             self.assertEqual(payload["sample"][0]["subject"], "smoke")
 
+    def test_plan_passes_the_requested_sample_size(self):
+        fake = {
+            "items": [{"id": "m1", "name": "", "size": 0, "mimeType": "message/rfc822"}],
+            "sample": [{"id": "m1", "subject": "smoke", "from": "a@b.c", "date": "", "snippet": ""}],
+            "truncated": False,
+            "warnings": [],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            config = make_config(directory)
+            with mock.patch.object(service, "get_creds", return_value=None), mock.patch.object(
+                service.selector_module, "resolve_gmail", return_value=fake
+            ) as resolve:
+                service.plan_bulk(config, LOGGER, "gmail", "trash", sample=9)
+        self.assertEqual(resolve.call_args.kwargs["sample_size"], 9)
+
     def test_gmail_action_cross_domain_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             config = make_config(directory)

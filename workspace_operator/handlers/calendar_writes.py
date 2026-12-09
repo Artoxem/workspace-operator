@@ -11,9 +11,41 @@ from typing import Any, Dict, List, Optional
 from ..config import Config
 from ..google_clients import api_client
 from ..text import clean_text
+from .calendar_times import (
+    build_event_time,
+    calendar_time_zone,
+    is_date_only,
+    needs_time_zone,
+)
 
 RESPONSES = {"accepted", "declined", "tentative"}
 SEND_UPDATES = {"all", "externalOnly", "none"}
+
+#: Fields Google owns; sending them back in a full update is rejected.
+READ_ONLY_EVENT_FIELDS = frozenset(
+    {
+        "kind",
+        "etag",
+        "id",
+        "status",
+        "htmlLink",
+        "created",
+        "updated",
+        "creator",
+        "organizer",
+        "iCalUID",
+        "sequence",
+        "eventType",
+        "recurringEventId",
+        "originalStartTime",
+        "conferenceData",
+        "hangoutLink",
+        "attachments",
+        "guestsCanModify",
+        "guestsCanSeeOtherGuests",
+        "guestsCanInviteOthers",
+    }
+)
 
 
 def build_event_patch(
@@ -23,15 +55,21 @@ def build_event_patch(
     description: Optional[str] = None,
     location: Optional[str] = None,
     attendees: Optional[List[str]] = None,
+    *,
+    time_zone: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Build a patch body containing only the fields the caller provided."""
+    """Build a patch body containing only the fields the caller provided.
+
+    A date without a time (YYYY-MM-DD) becomes an all-day `date`; a date-time
+    keeps its offset and only falls back to `time_zone` when it has none.
+    """
     body: Dict[str, Any] = {}
     if summary is not None:
         body["summary"] = summary
     if start_time is not None:
-        body["start"] = {"dateTime": start_time, "timeZone": "UTC"}
+        body["start"] = build_event_time(start_time, time_zone)
     if end_time is not None:
-        body["end"] = {"dateTime": end_time, "timeZone": "UTC"}
+        body["end"] = build_event_time(end_time, time_zone)
     if description is not None:
         body["description"] = description
     if location is not None:
@@ -39,6 +77,70 @@ def build_event_patch(
     if attendees is not None:
         body["attendees"] = [{"email": email} for email in attendees]
     return body
+
+
+def _stored_all_day(value: Dict[str, Any]) -> bool:
+    return bool(str((value or {}).get("date") or "").strip())
+
+
+def is_shape_change(
+    event: Dict[str, Any],
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+) -> bool:
+    """True when the patch switches the event between all-day and timed.
+
+    Google answers `400 Invalid start time` when `events.patch` changes the
+    shape, even though the value itself is valid; the conversion has to go
+    through a full `events.update` instead.
+    """
+    if start_time is not None and is_date_only(start_time) != _stored_all_day(
+        event.get("start", {})
+    ):
+        return True
+    if end_time is not None and is_date_only(end_time) != _stored_all_day(
+        event.get("end", {})
+    ):
+        return True
+    return False
+
+
+def build_full_event_body(
+    event: Dict[str, Any], patch: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Merge a patch into the stored event for `events.update`.
+
+    The read-only fields Google owns are dropped so the body can be sent back
+    unchanged; every other property (colour, reminders, guests, ...) survives
+    the round trip.
+    """
+    body = {
+        key: value
+        for key, value in event.items()
+        if key not in READ_ONLY_EVENT_FIELDS
+    }
+    body.update(patch)
+    return body
+
+
+def is_gmail_event(event: Dict[str, Any]) -> bool:
+    """True for events Google derived from a Gmail message.
+
+    Such events keep their dates and summary tied to the message: the Calendar
+    API answers `400 Bad Request` when a patch tries to move them. Only a
+    delete plus a fresh event can change them, so callers get that advice
+    instead of a bare HTTP error.
+    """
+    return str(event.get("eventType") or "").strip().lower() == "fromgmail"
+
+
+def gmail_event_error() -> str:
+    return (
+        "Error: this event was created by Google from a Gmail message "
+        "(eventType 'fromGmail'). Google keeps its dates and title tied to that "
+        "message, so start/end/summary cannot be changed here (only the "
+        "description can). Delete it and create a normal event instead."
+    )
 
 
 def set_attendee_response(
@@ -76,8 +178,29 @@ def calendar_update_event_handler(
     send_updates: str = "none",
 ) -> str:
     try:
+        service = _service(config)
+        time_zone = (
+            calendar_time_zone(service, calendar_id)
+            if needs_time_zone(start_time, end_time)
+            else None
+        )
+        current: Optional[Dict[str, Any]] = None
+        if start_time is not None or end_time is not None or summary is not None:
+            current = (
+                service.events()
+                .get(calendarId=calendar_id, eventId=event_id)
+                .execute()
+            )
+            if is_gmail_event(current):
+                return gmail_event_error()
         body = build_event_patch(
-            summary, start_time, end_time, description, location, attendees
+            summary,
+            start_time,
+            end_time,
+            description,
+            location,
+            attendees,
+            time_zone=time_zone,
         )
         if not body:
             return (
@@ -89,12 +212,24 @@ def calendar_update_event_handler(
         if notify not in SEND_UPDATES:
             return f"Error: send_updates must be one of {', '.join(sorted(SEND_UPDATES))}."
 
-        service = _service(config)
-        updated = (
-            service.events()
-            .patch(calendarId=calendar_id, eventId=event_id, body=body, sendUpdates=notify)
-            .execute()
-        )
+        if current is not None and is_shape_change(current, start_time, end_time):
+            # All-day <-> timed needs a full update; patch answers 400.
+            updated = (
+                service.events()
+                .update(
+                    calendarId=calendar_id,
+                    eventId=event_id,
+                    body=build_full_event_body(current, body),
+                    sendUpdates=notify,
+                )
+                .execute()
+            )
+        else:
+            updated = (
+                service.events()
+                .patch(calendarId=calendar_id, eventId=event_id, body=body, sendUpdates=notify)
+                .execute()
+            )
 
         logger.info("Event updated: %s fields=%s", event_id, ",".join(sorted(body)))
         return (

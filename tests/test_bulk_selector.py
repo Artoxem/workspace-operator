@@ -183,9 +183,11 @@ class _Messages:
 
 
 class ResolveGmailTests(unittest.TestCase):
-    def _resolve(self, gmail, selector_dict, max_items=10):
+    def _resolve(self, gmail, selector_dict, max_items=10, **kwargs):
         with mock.patch.object(selector, "build", return_value=gmail):
-            return selector.resolve_gmail(object(), selector_dict, max_items=max_items, logger=LOGGER)
+            return selector.resolve_gmail(
+                object(), selector_dict, max_items=max_items, logger=LOGGER, **kwargs
+            )
 
     def test_query_pagination_and_sample(self):
         gmail = FakeGmail([{"messages": [{"id": "m1"}, {"id": "m2"}], "nextPageToken": "1"},
@@ -203,6 +205,11 @@ class ResolveGmailTests(unittest.TestCase):
     def test_explicit_ids_and_exclusions(self):
         result = self._resolve(FakeGmail([]), {"ids": ["a", "b", "a"], "exclude_ids": ["b"]})
         self.assertEqual([i["id"] for i in result["items"]], ["a"])
+
+    def test_sample_size_controls_metadata_previews(self):
+        gmail = FakeGmail([{"messages": [{"id": f"m{i}"} for i in range(25)]}])
+        self.assertEqual(len(self._resolve(gmail, {}, sample_size=7)["sample"]), 7)
+        self.assertEqual(len(self._resolve(gmail, {}, max_items=25, sample_size=50)["sample"]), 20)
 
     def test_sample_survives_metadata_errors(self):
         gmail = FakeGmail([{"messages": [{"id": "m1"}]}], fail_meta=True)

@@ -351,8 +351,14 @@ def resolve_gmail(
     selector: Dict[str, Any],
     max_items: int,
     logger: Optional[logging.Logger] = None,
+    sample_size: int = 5,
 ) -> Dict[str, Any]:
-    """Resolve a Gmail selector into a capped message-id snapshot."""
+    """Resolve a Gmail selector into a capped message-id snapshot.
+
+    Only the first ``sample_size`` messages get subject, sender and snippet
+    metadata; the rest stay ids, so a large plan does not turn into hundreds
+    of metadata calls.
+    """
     logger = logger or logging.getLogger(__name__)
     service = build("gmail", "v1", credentials=creds, cache_discovery=False)
     explicit = [str(value) for value in selector.get("ids") or [] if str(value).strip()]
@@ -415,8 +421,9 @@ def resolve_gmail(
     else:
         ids = ids[:max_items]
 
+    preview_limit = max(1, min(int(sample_size or 5), 20))
     sample = []
-    for message_id in ids[:5]:
+    for message_id in ids[:preview_limit]:
         try:
             message = (
                 service.users()

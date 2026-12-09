@@ -6,6 +6,7 @@ from ..config import Config
 from ..google_clients import api_client, mcp_call
 from ..security import validate_email
 from ..text import clean_text
+from .calendar_times import build_event_time, calendar_time_zone, needs_time_zone
 
 
 def _parse_event_time(value: dict) -> tuple[datetime | None, str, bool]:
@@ -131,12 +132,17 @@ def calendar_create_meeting_handler(
 
         service = api_client(config, 'calendar', 'v3')
 
+        time_zone = (
+            calendar_time_zone(service, "primary")
+            if needs_time_zone(start_time, end_time)
+            else None
+        )
         event: dict = {
             "summary": summary,
             "description": description,
             "location": location,
-            "start": {"dateTime": start_time, "timeZone": "UTC"},
-            "end": {"dateTime": end_time, "timeZone": "UTC"},
+            "start": build_event_time(start_time, time_zone),
+            "end": build_event_time(end_time, time_zone),
         }
         if attendees:
             event["attendees"] = [

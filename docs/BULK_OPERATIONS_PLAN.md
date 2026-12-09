@@ -155,7 +155,7 @@ Resolution happens once, server-side, and the ids are snapshotted into the plan.
 | `ids` | explicit set, mutually exclusive with `query` |
 | `exclude_ids`, `exclude_name_patterns` | deny list applied last |
 | `limit` | hard cap, default 1,000, max 10,000 |
-| `sample` | number of items returned in the plan (default 5, max 20) |
+| `sample` | number of items returned in the plan (default 5, max 20); for Gmail also how many messages get a subject/sender preview |
 
 Rules: `ids` cannot be combined with `query`; destructive actions require a scope
 (folder, query or explicit ids) and refuse an unbounded account-wide selector unless

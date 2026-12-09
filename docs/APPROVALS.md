@@ -202,7 +202,11 @@ Deleting a Drive item or an email now shows what is about to go to Trash:
 - **Drive**: the item name, its type and size, and the folder it sits in. For a
   folder it also lists how many items are inside and previews a few names, so
   trashing a folder is not a blind action: everything inside goes with it.
-- **Gmail**: the subject and the sender of the message.
+- **Gmail**: the subject, sender and opening words of the message for the first
+  five matches (raise `sample` in `bulk_plan` for up to 20). **show all N
+  messages** lists every message in the plan — beyond the preview, by message
+  id — and **download CSV** exports every id, so a 28-message deletion accounts
+  for all 28.
 - A file that is already in Trash, or cannot be read, is refused before an
   approval is created — the request fails closed instead of asking you to approve
   something it cannot describe.

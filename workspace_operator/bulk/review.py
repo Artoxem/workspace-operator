@@ -65,17 +65,40 @@ def _describe_selector(plan: Plan) -> str:
 
 
 def _gmail_review(plan: Plan) -> Dict[str, Any]:
+    # Subjects and senders come from a short sample: fetching metadata for every
+    # message would make a large plan slow. The review still lists every planned
+    # message id, so "show all" and the CSV cover the whole batch, not the sample.
     sample = getattr(plan, "sample", None) or []
-    items = [
-        {
-            "id": entry.get("id", ""),
-            "name": entry.get("subject") or "(no subject)",
-            "snippet": (entry.get("snippet") or "")[:140],
-            "sources": [{"id": "gmail", "name": entry.get("from") or "unknown sender"}],
-            "mime_type": "message/rfc822",
-        }
-        for entry in sample
-    ]
+    previews = {str(entry.get("id") or ""): entry for entry in sample}
+    items: List[Dict[str, Any]] = []
+    for planned in plan.items:
+        message_id = str(planned.get("id") or "")
+        entry = previews.get(message_id)
+        if entry is None:
+            items.append(
+                {
+                    "id": message_id,
+                    "name": f"message {message_id}" if message_id else "(no subject)",
+                    "snippet": "",
+                    "sources": [{"id": "gmail", "name": "unknown sender"}],
+                    "mime_type": "message/rfc822",
+                }
+            )
+            continue
+        items.append(
+            {
+                "id": message_id,
+                "name": entry.get("subject") or "(no subject)",
+                "snippet": (entry.get("snippet") or "")[:140],
+                "sources": [{"id": "gmail", "name": entry.get("from") or "unknown sender"}],
+                "mime_type": "message/rfc822",
+            }
+        )
+    previewed = 0
+    for item in items:
+        if item["id"] not in previews:
+            break
+        previewed += 1
     destination = _label_destination(plan) if plan.action == "label" else _GMAIL_DESTINATIONS[plan.action]
     review: Dict[str, Any] = {
         "operation": plan.action,
@@ -83,6 +106,7 @@ def _gmail_review(plan: Plan) -> Dict[str, Any]:
         "items": items,
         "total": len(plan.items),
         "sampled": True,
+        "preview": previewed,
     }
     described = _describe_selector(plan)
     if described:

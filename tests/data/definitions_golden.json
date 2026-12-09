@@ -1164,7 +1164,7 @@
   {
    "name": "calendar_update_event",
    "title": null,
-   "description": "Update an existing event. Only the fields you pass are changed; send_updates controls attendee notifications.",
+   "description": "Update an existing event. Only the fields you pass are changed; send_updates controls attendee notifications. Pass start_time/end_time as YYYY-MM-DD to keep an event all-day (the all-day end date is exclusive, i.e. the checkout day) or as an ISO date-time to make it timed. Events synced from Gmail (eventType fromGmail) cannot be moved: delete and recreate them.",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -1180,11 +1180,11 @@
      },
      "start_time": {
       "type": "string",
-      "description": "ISO datetime"
+      "description": "YYYY-MM-DD for an all-day event, or ISO date-time (YYYY-MM-DDTHH:MM:SS with Z or +HH:MM)"
      },
      "end_time": {
       "type": "string",
-      "description": "ISO datetime"
+      "description": "Same shape as start_time. For all-day events this date is exclusive (the day the stay ends)."
      },
      "description": {
       "type": "string"
@@ -1887,7 +1887,7 @@
   {
    "name": "calendar_create_meeting",
    "title": null,
-   "description": "Create a calendar meeting with attendees. Requires confirm=True.",
+   "description": "Create a calendar event, optionally with attendees. Pass YYYY-MM-DD dates for an all-day event (end date exclusive) or ISO date-times for a timed one. Requires confirm=True.",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -1896,11 +1896,11 @@
      },
      "start_time": {
       "type": "string",
-      "description": "ISO format start time"
+      "description": "YYYY-MM-DD for an all-day event, or ISO date-time with Z or +HH:MM"
      },
      "end_time": {
       "type": "string",
-      "description": "ISO format end time"
+      "description": "Same shape as start_time. For all-day events this date is exclusive."
      },
      "attendees": {
       "type": "array",
