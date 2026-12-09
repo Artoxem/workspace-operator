@@ -124,6 +124,12 @@ def gmail_get_attachment_handler(
     overwrite: bool = False,
 ) -> str:
     try:
+        if config.google_backend == "mcp":
+            return (
+                "Error: Google Gmail MCP exposes attachment metadata only and has no "
+                "download-attachment tool. Use the Gmail UI or google_backend=rest "
+                "only for an eligible internal legacy deployment."
+            )
         service = _service(config)
         message = service.users().messages().get(userId="me", id=message_id, format="full").execute()
         attachments = _attachments(message.get("payload", {}))

@@ -21,7 +21,10 @@ from workspace_operator.handlers.gmail_drafts import (
     list_drafts_handler,
     update_draft_handler,
 )
-from workspace_operator.handlers.gmail_threads import gmail_reply_handler
+from workspace_operator.handlers.gmail_threads import (
+    gmail_get_attachment_handler,
+    gmail_reply_handler,
+)
 
 LOGGER = logging.getLogger("test.gmail-mcp-writes")
 
@@ -161,6 +164,18 @@ def test_list_drafts_uses_full_mcp_view():
         {"pageSize": 50, "view": "DRAFT_VIEW_FULL"},
         logger=LOGGER,
     )
+
+
+def test_attachment_download_is_explicitly_unsupported_in_mcp_mode():
+    with (
+        mock.patch("workspace_operator.handlers.gmail_threads.api_client") as rest,
+        no_rest("gmail_threads"),
+    ):
+        result = gmail_get_attachment_handler(mcp_config(), LOGGER, "m1")
+
+    assert "no download-attachment tool" in result
+    assert "internal legacy" in result
+    rest.assert_not_called()
 
 
 def test_gmail_profile_uses_a_sent_message_sender():
