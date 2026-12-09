@@ -19,7 +19,7 @@ from email.utils import getaddresses
 from typing import Any, Dict, List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 from ..text import clean_text, parse_email_date
 from .files import conflict_message, ensure_parent, resolve_target
 from .gmail import _attachment_names, _header_map, _message_body
@@ -163,6 +163,67 @@ def gmail_get_attachment_handler(
         return f"Error downloading attachment: {str(e)}"
 
 
+def _mcp_attachment_names(message: dict) -> List[str]:
+    names: List[str] = []
+    for item in message.get("attachments") or []:
+        if isinstance(item, dict):
+            name = item.get("filename") or item.get("name")
+        else:
+            name = str(item)
+        if name:
+            names.append(clean_text(name, single_line=True))
+    return names
+
+
+def _format_mcp_thread(thread: dict, thread_id: str, include_body: bool) -> str:
+    """Format Google MCP's flat thread response without a REST round trip."""
+    messages = thread.get("messages") or []
+    if not messages:
+        return f"Thread {thread_id} has no messages."
+
+    subject = next(
+        (
+            clean_text(message.get("subject"), single_line=True)
+            for message in messages
+            if message.get("subject")
+        ),
+        "",
+    ) or "(no subject)"
+    lines = [
+        f"Thread: {subject}",
+        f"ID: {thread_id} | messages: {len(messages)}",
+        "",
+    ]
+    for index, message in enumerate(messages, start=1):
+        labels = [
+            str(label)
+            for label in message.get("labelIds") or []
+            if str(label) != "UNREAD"
+        ]
+        attachments = _mcp_attachment_names(message)
+        snippet = clean_text(message.get("snippet", ""), limit=200)
+        lines.append(
+            f"{index}. {parse_email_date(message.get('date'))} | "
+            f"{clean_text(message.get('sender'), single_line=True)} | "
+            f"ID: {message.get('id')}"
+        )
+        if labels:
+            lines.append(f"   labels: {', '.join(labels)}")
+        if attachments:
+            lines.append(f"   attachments: {', '.join(attachments)}")
+        body = clean_text(message.get("plaintextBody", ""))
+        if include_body:
+            if body:
+                lines.append("   ---")
+                lines.extend(
+                    f"   {line}" for line in body[:THREAD_BODY_LIMIT].splitlines()
+                )
+        elif snippet:
+            lines.append(f"   {snippet}")
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
 def gmail_get_thread_handler(
     config: Config,
     logger: logging.Logger,
@@ -173,6 +234,27 @@ def gmail_get_thread_handler(
     try:
         if not thread_id and not message_id:
             return "Error: pass thread_id or message_id."
+
+        if config.google_backend == "mcp":
+            if not thread_id:
+                stub = mcp_call(
+                    config,
+                    "gmail",
+                    "get_message",
+                    {"messageId": message_id, "messageFormat": "MINIMAL"},
+                    logger=logger,
+                )
+                thread_id = stub.get("threadId")
+            if not thread_id:
+                return f"Error: message {message_id} has no threadId."
+            thread = mcp_call(
+                config,
+                "gmail",
+                "get_thread",
+                {"threadId": thread_id, "messageFormat": "PLAIN_TEXT"},
+                logger=logger,
+            )
+            return _format_mcp_thread(thread, thread_id, include_body)
 
         service = _service(config)
         if not thread_id:

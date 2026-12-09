@@ -79,7 +79,16 @@ def _seal(key: bytes, record: Dict[str, Any]) -> str:
     signed = {field: record.get(field) for field in _SIGNED_FIELDS}
     # Optional fields keep pre-MRTR records verifiable after an upgrade while
     # sealing the client binding and opaque state on records that carry them.
-    for field in ("mrtr_client", "mrtr_state"):
+    for field in (
+        "mrtr_client",
+        "mrtr_state",
+        "kind",
+        "google_service",
+        "google_tool",
+        "google_request_state",
+        "google_display",
+        "google_choice",
+    ):
         if field in record:
             signed[field] = record[field]
     if "review" in record:
@@ -349,6 +358,127 @@ class ApprovalStore:
             self._write(record)
             return record
 
+    def request_google(
+        self,
+        service: str,
+        tool: str,
+        arguments: Dict[str, Any],
+        *,
+        request_state: Optional[str],
+        display: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Create or reuse a Google confirmation request.
+
+        Google may issue a fresh opaque state on every retry. The human's
+        choice is therefore bound to the exact service/tool/arguments and the
+        displayed choices, not to one particular state. It is consumed once.
+        """
+        options = display.get("options") if isinstance(display, dict) else None
+        if not isinstance(options, list) or not options:
+            raise ApprovalError("Google returned no confirmation choices.")
+        logical_tool = f"google_mcp:{service}/{tool}"
+        digest = arguments_hash(logical_tool, None, arguments)
+        with self._locked():
+            for record in self.list_all():
+                if (
+                    record.get("kind") == "google_mcp"
+                    and record.get("tool") == logical_tool
+                    and record.get("arguments_hash") == digest
+                    and record.get("google_display") == display
+                    and record.get("status") in ("pending", "approved", "denied")
+                    and not _expired(record)
+                ):
+                    return record
+            now = _now()
+            record = {
+                "id": "apr_" + secrets.token_hex(8),
+                "kind": "google_mcp",
+                "tool": logical_tool,
+                "action": None,
+                "arguments_hash": digest,
+                "summary": f"Google confirmation: {service}/{tool}",
+                "created_at": _iso(now),
+                "expires_at": _iso(now + timedelta(seconds=self.ttl_seconds)),
+                "status": "pending",
+                "google_service": service,
+                "google_tool": tool,
+                "google_request_state": request_state or "",
+                "google_display": display,
+            }
+            self._write(record)
+            return record
+
+    def choose_google(
+        self, approval_id: str, choice: str, actor: str = "web"
+    ) -> Dict[str, Any]:
+        """Record the human's exact Google choice: allow or deny once/more."""
+        with self._locked():
+            record = self._read(approval_id)
+            if record.get("kind") != "google_mcp":
+                raise ApprovalError("This is not a Google confirmation request.")
+            if record.get("status") != "pending":
+                raise ApprovalError(
+                    f"Approval '{approval_id}' is {record.get('status')}, not pending."
+                )
+            if _expired(record):
+                raise ApprovalError(f"Approval '{approval_id}' has expired.")
+            display = record.get("google_display") or {}
+            options = display.get("options") if isinstance(display, dict) else []
+            allowed = {
+                str(option.get("value"))
+                for option in options or []
+                if isinstance(option, dict)
+            }
+            choice = str(choice or "")
+            if choice not in allowed:
+                raise ApprovalError("Unknown Google confirmation choice.")
+            denied = choice.startswith("DENY") or choice.startswith("CANCEL")
+            record["google_choice"] = choice
+            record["status"] = "denied" if denied else "approved"
+            if denied:
+                record["denied_at"] = _iso(_now())
+                record["denied_by"] = actor
+            else:
+                record["approved_at"] = _iso(_now())
+                record["approved_by"] = actor
+            self._write(record)
+            return record
+
+    def consume_google(
+        self, approval_id: str, service: str, tool: str, arguments: Dict[str, Any]
+    ) -> tuple[bool, str]:
+        """Consume one human Google choice. Returns (ok, choice-or-reason)."""
+        logical_tool = f"google_mcp:{service}/{tool}"
+        digest = arguments_hash(logical_tool, None, arguments)
+        with self._locked():
+            try:
+                record = self._read(approval_id)
+            except ApprovalError as exc:
+                return False, str(exc)
+            if record.get("kind") != "google_mcp":
+                return False, "This is not a Google confirmation request."
+            if record.get("status") == "pending":
+                return False, "The Google confirmation is still pending."
+            if record.get("status") == "denied":
+                return False, "The user denied this Google confirmation."
+            if record.get("status") == "used":
+                return False, "This Google confirmation was already used."
+            if record.get("status") != "approved":
+                return False, f"Approval status is {record.get('status')!r}."
+            if _expired(record):
+                return False, "The Google confirmation has expired."
+            if record.get("tool") != logical_tool:
+                return False, "The Google confirmation belongs to a different tool."
+            if record.get("arguments_hash") != digest:
+                return False, "The arguments changed after Google confirmation."
+            choice = str(record.get("google_choice") or "")
+            if not choice:
+                return False, "The Google confirmation has no selected choice."
+            record["status"] = "used"
+            record["used_at"] = _iso(_now())
+            self._write(record)
+            return True, choice
+
     def get(self, approval_id: str) -> Dict[str, Any]:
         return self._read(approval_id)
 
@@ -411,6 +541,10 @@ class ApprovalStore:
     def approve(self, approval_id: str, actor: str = "cli") -> Dict[str, Any]:
         with self._locked():
             record = self._read(approval_id)
+            if record.get("kind") == "google_mcp":
+                raise ApprovalError(
+                    "Google confirmations require a choice; use the browser page."
+                )
             if record.get("status") != "pending":
                 raise ApprovalError(
                     f"Approval '{approval_id}' is {record.get('status')}, not pending."

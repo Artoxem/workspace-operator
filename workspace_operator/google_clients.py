@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import json
+import logging
 import threading
 import weakref
 from concurrent.futures import TimeoutError as FutureTimeoutError
@@ -157,6 +158,29 @@ class GoogleMcpConfirmationRequired(GoogleMcpError):
         )
         self.input_requests = input_requests
         self.request_state = request_state
+
+
+class GoogleMcpApprovalPending(GoogleMcpError):
+    """A Google confirmation is waiting for a human decision."""
+
+    def __init__(
+        self,
+        *,
+        service: str,
+        tool: str,
+        approval_id: str,
+        expires_at: Optional[str],
+    ) -> None:
+        super().__init__(
+            "Google Workspace confirmation is pending; the action has NOT run. "
+            f"approval_id={approval_id}, expires_at={expires_at or 'unknown'}. "
+            "Ask the user to decide in the local approval window, then retry "
+            "the same tool call.",
+            service=service,
+            tool=tool,
+        )
+        self.approval_id = approval_id
+        self.expires_at = expires_at
 
 
 class _AsyncRunner:
@@ -355,6 +379,8 @@ async def _call_tool_async(
     tool: str,
     arguments: Optional[Dict[str, Any]],
     endpoint: str,
+    request_state: Optional[str] = None,
+    input_responses: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     url = _mcp_url(service, endpoint)
     token = _mcp_access_token(config)
@@ -378,6 +404,8 @@ async def _call_tool_async(
                     result = await session.call_tool(
                         tool,
                         arguments or {},
+                        input_responses=input_responses,
+                        request_state=request_state,
                         allow_input_required=True,
                     )
                     try:
@@ -413,33 +441,72 @@ def mcp_call(
     arguments: Optional[Dict[str, Any]] = None,
     *,
     endpoint: str = "v1",
+    logger: Optional[logging.Logger] = None,
 ) -> Dict[str, Any]:
     """Call one Google managed MCP tool without silently switching backends.
 
     Uses the official MCP SDK (2026-07-28 stateless Streamable HTTP) instead
-    of hand-built JSON-RPC. A confirmation challenge is surfaced as
-    GoogleMcpConfirmationRequired so the caller can implement form elicitation.
+    of hand-built JSON-RPC. If Google requests a human choice, the request is
+    put in the local approval queue; after the choice is made, the exact call
+    is retried with inputResponses and the same requestState.
     """
-    try:
-        return _RUNNER.run(
-            _call_tool_async(config, service, tool, arguments, endpoint)
-        )
-    except GoogleMcpError:
-        raise
-    except MCPError as exc:
-        raise GoogleMcpError(
-            f"Google MCP {service}/{tool}: {exc.message}",
-            service=service,
-            tool=tool,
-            code=exc.code,
-        ) from exc
-    except Exception as exc:  # noqa: BLE001 - keep the backend error explicit
-        raise GoogleMcpError(
-            f"Google MCP {service}/{tool} failed: {exc}",
-            service=service,
-            tool=tool,
-            status_code=_status_code(exc),
-        ) from exc
+    log = logger or logging.getLogger("workspace_operator.google_mcp")
+    arguments = arguments or {}
+    input_responses: Optional[Dict[str, Any]] = None
+    request_state: Optional[str] = None
+    while True:
+        try:
+            return _RUNNER.run(
+                _call_tool_async(
+                    config,
+                    service,
+                    tool,
+                    arguments,
+                    endpoint,
+                    request_state=request_state,
+                    input_responses=input_responses,
+                )
+            )
+        except GoogleMcpConfirmationRequired as challenge:
+            if input_responses is not None and challenge.request_state == request_state:
+                raise GoogleMcpError(
+                    f"Google MCP {service}/{tool} repeated the same confirmation.",
+                    service=service,
+                    tool=tool,
+                ) from challenge
+            from .google_approvals import resolve_google_confirmation
+
+            choice = resolve_google_confirmation(
+                config,
+                service,
+                tool,
+                arguments,
+                challenge,
+                logger=log,
+            )
+            request_state = challenge.request_state
+            input_responses = {
+                "approval_choice": types.ElicitResult(
+                    action="accept",
+                    content={"approval_choice": choice},
+                )
+            }
+        except GoogleMcpError:
+            raise
+        except MCPError as exc:
+            raise GoogleMcpError(
+                f"Google MCP {service}/{tool}: {exc.message}",
+                service=service,
+                tool=tool,
+                code=exc.code,
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - keep the backend error explicit
+            raise GoogleMcpError(
+                f"Google MCP {service}/{tool} failed: {exc}",
+                service=service,
+                tool=tool,
+                status_code=_status_code(exc),
+            ) from exc
 
 
 def api_client(config: Config, api: str, version: str, **kwargs: Any):

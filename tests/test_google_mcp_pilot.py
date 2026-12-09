@@ -13,6 +13,10 @@ from workspace_operator.config import Config, load_config
 from workspace_operator.handlers.calendar import list_calendars_handler
 from workspace_operator.handlers.drive import drive_search_advanced_handler
 from workspace_operator.handlers.gmail_labels import list_labels_handler
+from workspace_operator.handlers.gmail_threads import (
+    _format_mcp_thread,
+    gmail_get_thread_handler,
+)
 
 LOGGER = logging.getLogger("test.google-mcp-pilot")
 
@@ -201,6 +205,14 @@ def test_google_backend_loads_from_config_file(tmp_path):
     assert config.google_backend == "mcp"
 
 
+def test_google_approval_wait_loads_from_config_file(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"google_approval_wait": 7}), encoding="utf-8")
+    with mock.patch.dict(os.environ, {}, clear=True):
+        config = load_config(str(path))
+    assert config.google_approval_wait == 7
+
+
 def test_google_backend_rejects_unknown_values(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"google_backend": "auto"}), encoding="utf-8")
@@ -208,3 +220,60 @@ def test_google_backend_rejects_unknown_values(tmp_path):
         ValueError, match="google_backend"
     ):
         load_config(str(path))
+
+def test_mcp_thread_format_includes_body_and_labels():
+    thread = {
+        "id": "t1",
+        "messages": [
+            {
+                "id": "m1",
+                "date": "Mon, 1 Dec 2025 10:00:00 +0000",
+                "sender": "sender@example.com",
+                "subject": "Hello",
+                "labelIds": ["INBOX", "UNREAD"],
+                "attachments": [{"filename": "report.pdf"}],
+                "plaintextBody": "Body text",
+            }
+        ],
+    }
+
+    result = _format_mcp_thread(thread, "t1", include_body=True)
+
+    assert "Thread: Hello" in result
+    assert "ID: t1 | messages: 1" in result
+    assert "labels: INBOX" in result
+    assert "attachments: report.pdf" in result
+    assert "Body text" in result
+
+
+def test_gmail_thread_uses_mcp_without_rest():
+    thread = {
+        "id": "t1",
+        "messages": [
+            {
+                "id": "m1",
+                "date": "Mon, 1 Dec 2025 10:00:00 +0000",
+                "sender": "sender@example.com",
+                "subject": "Hello",
+                "labelIds": [],
+            }
+        ],
+    }
+    with mock.patch(
+        "workspace_operator.handlers.gmail_threads.mcp_call", return_value=thread
+    ) as call, mock.patch(
+        "workspace_operator.handlers.gmail_threads.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = gmail_get_thread_handler(
+            mcp_config(), LOGGER, thread_id="t1", include_body=False
+        )
+
+    assert "Thread: Hello" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "gmail",
+        "get_thread",
+        {"threadId": "t1", "messageFormat": "PLAIN_TEXT"},
+        logger=LOGGER,
+    )
