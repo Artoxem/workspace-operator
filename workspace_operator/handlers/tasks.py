@@ -8,7 +8,7 @@ from ..google_clients import api_client, mcp_call
 
 
 def _service(config: Config):
-    return api_client(config, 'tasks', 'v1')
+    return api_client(config, "tasks", "v1")
 
 
 def _mcp_tasklist_id(tasklist_id: str) -> str:
@@ -22,9 +22,7 @@ def _mcp_tasklist_id(tasklist_id: str) -> str:
 def tasks_list_lists_handler(config: Config, logger: logging.Logger) -> str:
     try:
         if config.google_backend == "mcp":
-            response = mcp_call(
-                config, "tasks", "list_task_lists", {}, logger=logger
-            )
+            response = mcp_call(config, "tasks", "list_task_lists", {}, logger=logger)
             items = response.get("taskLists", [])
         else:
             service = _service(config)
@@ -89,9 +87,7 @@ def tasks_list_handler(
                 else item.get("due")
             )
             due_text = f" — due {due[:10]}" if isinstance(due, str) else ""
-            lines.append(
-                f"- [{status}] {item.get('title', '(untitled)')}{due_text} (ID: {item.get('id')})"
-            )
+            lines.append(f"- [{status}] {item.get('title', '(untitled)')}{due_text} (ID: {item.get('id')})")
         return "\n".join(lines)
     except Exception as exc:  # noqa: BLE001
         logger.error("tasks_list failed: %s", exc)
@@ -109,21 +105,29 @@ def tasks_create_handler(
     try:
         if not title or not str(title).strip():
             return "Error: title is required."
+        if config.google_backend == "mcp":
+            arguments: dict = {
+                "title": str(title).strip(),
+                "taskListId": _mcp_tasklist_id(tasklist_id),
+            }
+            if notes:
+                arguments["description"] = str(notes)
+            if due:
+                raw_due = str(due).strip()
+                if len(raw_due) < 10 or raw_due[4:5] != "-" or raw_due[7:8] != "-":
+                    return "Error: due must be a date in YYYY-MM-DD format in MCP mode."
+                arguments["deadlineDate"] = raw_due[:10]
+            task = mcp_call(config, "tasks", "create_task", arguments, logger=logger)
+            return f"Task created: {task.get('title')} (ID: {task.get('id')}) in {tasklist_id or '@default'}"
+
         body = {"title": str(title).strip()}
         if notes:
             body["notes"] = str(notes)
         if due:
             body["due"] = str(due)
         service = _service(config)
-        task = (
-            service.tasks()
-            .insert(tasklist=tasklist_id or "@default", body=body)
-            .execute()
-        )
-        return (
-            f"Task created: {task.get('title')} (ID: {task.get('id')}) "
-            f"in {tasklist_id or '@default'}"
-        )
+        task = service.tasks().insert(tasklist=tasklist_id or "@default", body=body).execute()
+        return f"Task created: {task.get('title')} (ID: {task.get('id')}) in {tasklist_id or '@default'}"
     except Exception as exc:  # noqa: BLE001
         logger.error("tasks_create failed: %s", exc)
         return f"Error: cannot create task: {exc}"
@@ -138,6 +142,16 @@ def tasks_complete_handler(
     try:
         if not task_id:
             return "Error: task_id is required."
+        if config.google_backend == "mcp":
+            task = mcp_call(
+                config,
+                "tasks",
+                "complete_task",
+                {"taskId": task_id},
+                logger=logger,
+            )
+            return f"Task completed: {task.get('title')} (ID: {task.get('id')})"
+
         service = _service(config)
         task = (
             service.tasks()
