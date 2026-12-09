@@ -52,13 +52,9 @@ def mcp_config() -> Config:
 
 
 def test_mcp_result_returns_structured_content():
-    result = types.CallToolResult.model_validate(
-        {"content": [], "structuredContent": {"calendars": []}}
-    )
+    result = types.CallToolResult.model_validate({"content": [], "structuredContent": {"calendars": []}})
 
-    assert google_clients._mcp_result_payload(
-        result, "calendar", "list_calendars"
-    ) == {"calendars": []}
+    assert google_clients._mcp_result_payload(result, "calendar", "list_calendars") == {"calendars": []}
 
 
 def test_mcp_result_surfaces_tool_errors():
@@ -100,6 +96,7 @@ def test_mcp_result_surfaces_confirmation_instead_of_falling_back():
 
 def test_mcp_call_delegates_to_the_async_runner():
     config = mcp_config()
+
     def fake_run(coro, timeout=None):
         coro.close()
         return {"calendars": []}
@@ -113,13 +110,16 @@ def test_mcp_call_delegates_to_the_async_runner():
 
 def test_calendar_list_uses_mcp_without_calling_rest():
     config = mcp_config()
-    with mock.patch(
-        "workspace_operator.handlers.calendar.mcp_call",
-        create=True,
-        return_value={"calendars": [{"id": "primary", "summary": "Work"}]},
-    ) as call, mock.patch(
-        "workspace_operator.handlers.calendar.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch(
+            "workspace_operator.handlers.calendar.mcp_call",
+            create=True,
+            return_value={"calendars": [{"id": "primary", "summary": "Work"}]},
+        ) as call,
+        mock.patch(
+            "workspace_operator.handlers.calendar.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = list_calendars_handler(config, LOGGER)
 
@@ -131,11 +131,14 @@ def test_calendar_list_uses_mcp_without_calling_rest():
 
 def test_calendar_mcp_error_does_not_fall_back_to_rest():
     config = mcp_config()
-    with mock.patch(
-        "workspace_operator.handlers.calendar.mcp_call",
-        create=True,
-        side_effect=RuntimeError("MCP unavailable"),
-    ), mock.patch("workspace_operator.handlers.calendar.api_client") as rest:
+    with (
+        mock.patch(
+            "workspace_operator.handlers.calendar.mcp_call",
+            create=True,
+            side_effect=RuntimeError("MCP unavailable"),
+        ),
+        mock.patch("workspace_operator.handlers.calendar.api_client") as rest,
+    ):
         result = list_calendars_handler(config, LOGGER)
 
     assert result == "Error listing calendars: MCP unavailable"
@@ -144,18 +147,21 @@ def test_calendar_mcp_error_does_not_fall_back_to_rest():
 
 def test_gmail_labels_uses_mcp_field_names_without_calling_rest():
     config = mcp_config()
-    with mock.patch(
-        "workspace_operator.handlers.gmail_labels.mcp_call",
-        create=True,
-        return_value={
-            "labels": [
-                {"labelId": "INBOX", "name": "INBOX", "labelType": "SYSTEM"},
-                {"labelId": "Label_7", "name": "Projects", "labelType": "USER"},
-            ]
-        },
-    ) as call, mock.patch(
-        "workspace_operator.handlers.gmail_labels.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch(
+            "workspace_operator.handlers.gmail_labels.mcp_call",
+            create=True,
+            return_value={
+                "labels": [
+                    {"labelId": "INBOX", "name": "INBOX", "labelType": "SYSTEM"},
+                    {"labelId": "Label_7", "name": "Projects", "labelType": "USER"},
+                ]
+            },
+        ) as call,
+        mock.patch(
+            "workspace_operator.handlers.gmail_labels.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = list_labels_handler(config, LOGGER)
 
@@ -167,23 +173,26 @@ def test_gmail_labels_uses_mcp_field_names_without_calling_rest():
 
 def test_drive_search_preserves_query_and_limit_on_mcp():
     config = mcp_config()
-    with mock.patch(
-        "workspace_operator.handlers.drive.mcp_call",
-        create=True,
-        return_value={
-            "files": [
-                {
-                    "id": "f1",
-                    "title": "Roadmap",
-                    "mimeType": "application/vnd.google-apps.document",
-                    "owner": "owner@example.com",
-                    "modifiedTime": "2026-12-08T10:00:00Z",
-                }
-            ]
-        },
-    ) as call, mock.patch(
-        "workspace_operator.handlers.drive.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch(
+            "workspace_operator.handlers.drive.mcp_call",
+            create=True,
+            return_value={
+                "files": [
+                    {
+                        "id": "f1",
+                        "title": "Roadmap",
+                        "mimeType": "application/vnd.google-apps.document",
+                        "owner": "owner@example.com",
+                        "modifiedTime": "2026-12-08T10:00:00Z",
+                    }
+                ]
+            },
+        ) as call,
+        mock.patch(
+            "workspace_operator.handlers.drive.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = drive_search_advanced_handler(config, LOGGER, "trashed = false", 500)
 
@@ -203,14 +212,8 @@ def test_drive_search_preserves_query_and_limit_on_mcp():
 
 
 def test_mcp_urls_cover_supported_services_and_self_endpoint():
-    assert (
-        google_clients._mcp_url("gmail")
-        == "https://gmailmcp.googleapis.com/mcp/v1"
-    )
-    assert (
-        google_clients._mcp_url("gmail", "v1self")
-        == "https://gmailmcp.googleapis.com/mcp/v1self"
-    )
+    assert google_clients._mcp_url("gmail") == "https://gmailmcp.googleapis.com/mcp/v1"
+    assert google_clients._mcp_url("gmail", "v1self") == "https://gmailmcp.googleapis.com/mcp/v1self"
     with pytest.raises(google_clients.GoogleMcpError, match="Unknown Google MCP service"):
         google_clients._mcp_url("unknown")
 
@@ -234,10 +237,9 @@ def test_google_approval_wait_loads_from_config_file(tmp_path):
 def test_google_backend_rejects_unknown_values(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"google_backend": "auto"}), encoding="utf-8")
-    with mock.patch.dict(os.environ, {}, clear=True), pytest.raises(
-        ValueError, match="google_backend"
-    ):
+    with mock.patch.dict(os.environ, {}, clear=True), pytest.raises(ValueError, match="google_backend"):
         load_config(str(path))
+
 
 def test_mcp_thread_format_includes_body_and_labels():
     thread = {
@@ -277,15 +279,14 @@ def test_gmail_thread_uses_mcp_without_rest():
             }
         ],
     }
-    with mock.patch(
-        "workspace_operator.handlers.gmail_threads.mcp_call", return_value=thread
-    ) as call, mock.patch(
-        "workspace_operator.handlers.gmail_threads.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.gmail_threads.mcp_call", return_value=thread) as call,
+        mock.patch(
+            "workspace_operator.handlers.gmail_threads.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
-        result = gmail_get_thread_handler(
-            mcp_config(), LOGGER, thread_id="t1", include_body=False
-        )
+        result = gmail_get_thread_handler(mcp_config(), LOGGER, thread_id="t1", include_body=False)
 
     assert "Thread: Hello" in result
     call.assert_called_once_with(
@@ -295,6 +296,7 @@ def test_gmail_thread_uses_mcp_without_rest():
         {"threadId": "t1", "messageFormat": "PLAIN_TEXT"},
         logger=LOGGER,
     )
+
 
 def test_calendar_events_use_mcp_without_rest():
     sample = {
@@ -307,11 +309,12 @@ def test_calendar_events_use_mcp_without_rest():
             }
         ]
     }
-    with mock.patch(
-        "workspace_operator.handlers.calendar.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.calendar.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.calendar.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.calendar.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = list_events_handler(mcp_config(), LOGGER, max_results=5)
 
@@ -339,11 +342,12 @@ def test_gmail_read_message_uses_mcp_without_rest():
         "attachments": [{"filename": "report.pdf"}],
         "plaintextBody": "Body text",
     }
-    with mock.patch(
-        "workspace_operator.handlers.gmail.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.gmail.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.gmail.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.gmail.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = read_email_handler(mcp_config(), LOGGER, "m1")
 
@@ -374,11 +378,12 @@ def test_drive_metadata_uses_mcp_without_rest():
         "trashed": False,
         "viewUrl": "https://drive.example/f1",
     }
-    with mock.patch(
-        "workspace_operator.handlers.drive_extra.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.drive_extra.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.drive_extra.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.drive_extra.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = get_metadata_handler(mcp_config(), LOGGER, "f1")
 
@@ -408,11 +413,12 @@ def test_drive_permissions_use_mcp_without_rest():
             }
         ]
     }
-    with mock.patch(
-        "workspace_operator.handlers.drive.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.drive.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.drive.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.drive.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = drive_list_permissions_handler(mcp_config(), LOGGER, "f1")
 
@@ -426,6 +432,7 @@ def test_drive_permissions_use_mcp_without_rest():
         logger=LOGGER,
     )
 
+
 def test_gmail_filters_use_mcp_without_rest():
     sample = {
         "filters": [
@@ -436,11 +443,12 @@ def test_gmail_filters_use_mcp_without_rest():
             }
         ]
     }
-    with mock.patch(
-        "workspace_operator.handlers.gmail_filters.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.gmail_filters.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.gmail_filters.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.gmail_filters.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = list_filters_handler(mcp_config(), LOGGER)
 
@@ -449,18 +457,18 @@ def test_gmail_filters_use_mcp_without_rest():
     assert "addLabelIds=['Label_1']" in result
     call.assert_called_once_with(mcp_config(), "gmail", "list_filters", {}, logger=LOGGER)
 
+
 def test_tasks_task_lists_use_mcp_without_rest():
     sample = {
-        "taskLists": [
-            {"id": "~default", "title": "My Tasks", "lastModified": "2026-12-09T10:00:00Z"}
-        ],
+        "taskLists": [{"id": "~default", "title": "My Tasks", "lastModified": "2026-12-09T10:00:00Z"}],
         "hasMoreItems": False,
     }
-    with mock.patch(
-        "workspace_operator.handlers.tasks.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.tasks.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.tasks.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.tasks.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = tasks_list_lists_handler(mcp_config(), LOGGER)
 
@@ -481,15 +489,14 @@ def test_tasks_list_uses_mcp_filters_and_default_id():
             }
         ]
     }
-    with mock.patch(
-        "workspace_operator.handlers.tasks.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.tasks.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.tasks.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.tasks.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
-        result = tasks_list_handler(
-            mcp_config(), LOGGER, tasklist_id="@default", show_completed=True, max_results=10
-        )
+        result = tasks_list_handler(mcp_config(), LOGGER, tasklist_id="@default", show_completed=True, max_results=10)
 
     assert "Tasks in @default:" in result
     assert "[ ] Send report — due 2026-12-10 (ID: t1)" in result
@@ -504,6 +511,7 @@ def test_tasks_list_uses_mcp_filters_and_default_id():
         logger=LOGGER,
     )
 
+
 def test_docs_read_uses_mcp_tabs_without_rest():
     sample = {
         "content": {
@@ -511,42 +519,34 @@ def test_docs_read_uses_mcp_tabs_without_rest():
             "tabs": [
                 {
                     "documentTab": {
-                        "body": {
-                            "content": [
-                                {
-                                    "paragraph": {
-                                        "elements": [{"textRun": {"content": "Hello docs"}}]
-                                    }
-                                }
-                            ]
-                        }
+                        "body": {"content": [{"paragraph": {"elements": [{"textRun": {"content": "Hello docs"}}]}}]}
                     }
                 }
             ],
         }
     }
-    with mock.patch(
-        "workspace_operator.handlers.docs.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.docs.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.docs.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.docs.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = read_doc_handler(mcp_config(), LOGGER, "doc1")
 
     assert "Document Content (Plan):" in result
     assert "Hello docs" in result
-    call.assert_called_once_with(
-        mcp_config(), "docs", "read_doc", {"documentId": "doc1"}, logger=LOGGER
-    )
+    call.assert_called_once_with(mcp_config(), "docs", "read_doc", {"documentId": "doc1"}, logger=LOGGER)
 
 
 def test_sheets_read_values_use_mcp_without_rest():
     sample = {"range": "Sheet1!A1:B2", "values": [["a", "b"], ["c", "d"]]}
-    with mock.patch(
-        "workspace_operator.handlers.sheets.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.sheets.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.sheets.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.sheets.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = read_sheet_handler(mcp_config(), LOGGER, "sheet1", "Sheet1!A1:B2")
 
@@ -570,11 +570,12 @@ def test_sheets_meta_uses_mcp_without_rest():
             ],
         }
     }
-    with mock.patch(
-        "workspace_operator.handlers.sheets.mcp_call", return_value=sample
-    ) as call, mock.patch(
-        "workspace_operator.handlers.sheets.api_client",
-        side_effect=AssertionError("REST must not be called"),
+    with (
+        mock.patch("workspace_operator.handlers.sheets.mcp_call", return_value=sample) as call,
+        mock.patch(
+            "workspace_operator.handlers.sheets.api_client",
+            side_effect=AssertionError("REST must not be called"),
+        ),
     ):
         result = get_spreadsheet_meta_handler(mcp_config(), LOGGER, "sheet1")
 
@@ -584,9 +585,6 @@ def test_sheets_meta_uses_mcp_without_rest():
         mcp_config(),
         "sheets",
         "get_spreadsheet",
-        {
-            "spreadsheetId": "sheet1",
-            "fields": ["properties.title", "sheets.properties"],
-        },
+        {"spreadsheetId": "sheet1"},
         logger=LOGGER,
     )

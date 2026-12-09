@@ -6,24 +6,170 @@ from ..config import Config
 from ..google_clients import api_client, mcp_call
 
 
-def read_sheet_handler(config: Config, logger: logging.Logger, spreadsheet_id: str, range_name: str) -> str:
-    try:
-        if config.google_backend == "mcp":
-            result = mcp_call(
+def _mcp_content(result: dict) -> dict:
+    content = result.get("content") if isinstance(result, dict) else None
+    return content if isinstance(content, dict) else result
+
+
+def get_values(config: Config, logger: logging.Logger, spreadsheet_id: str, range_name: str) -> dict:
+    if config.google_backend == "mcp":
+        return mcp_call(
+            config,
+            "sheets",
+            "get_values",
+            {"spreadsheetId": spreadsheet_id, "range": range_name},
+            logger=logger,
+        )
+    service = api_client(config, "sheets", "v4")
+    return service.spreadsheets().values().get(spreadsheetId=spreadsheet_id, range=range_name).execute()
+
+
+def update_values(
+    config: Config,
+    logger: logging.Logger,
+    spreadsheet_id: str,
+    range_name: str,
+    values: List[List[str]],
+) -> dict:
+    if config.google_backend == "mcp":
+        return _mcp_content(
+            mcp_call(
                 config,
                 "sheets",
-                "get_values",
-                {"spreadsheetId": spreadsheet_id, "range": range_name},
+                "update_values",
+                {
+                    "spreadsheetId": spreadsheet_id,
+                    "range": range_name,
+                    "values": values,
+                },
                 logger=logger,
             )
-        else:
-            service = api_client(config, 'sheets', 'v4')
-            result = (
-                service.spreadsheets()
-                .values()
-                .get(spreadsheetId=spreadsheet_id, range=range_name)
-                .execute()
+        )
+    service = api_client(config, "sheets", "v4")
+    return (
+        service.spreadsheets()
+        .values()
+        .update(
+            spreadsheetId=spreadsheet_id,
+            range=range_name,
+            valueInputOption="USER_ENTERED",
+            body={"values": values},
+        )
+        .execute()
+    )
+
+
+def append_values(
+    config: Config,
+    logger: logging.Logger,
+    spreadsheet_id: str,
+    range_name: str,
+    values: List[List[str]],
+) -> dict:
+    if config.google_backend == "mcp":
+        return _mcp_content(
+            mcp_call(
+                config,
+                "sheets",
+                "append_values",
+                {
+                    "spreadsheetId": spreadsheet_id,
+                    "range": range_name,
+                    "values": values,
+                },
+                logger=logger,
             )
+        )
+    service = api_client(config, "sheets", "v4")
+    return (
+        service.spreadsheets()
+        .values()
+        .append(
+            spreadsheetId=spreadsheet_id,
+            range=range_name,
+            valueInputOption="USER_ENTERED",
+            body={"values": values},
+        )
+        .execute()
+    )
+
+
+def clear_values(config: Config, logger: logging.Logger, spreadsheet_id: str, range_name: str) -> dict:
+    if config.google_backend == "mcp":
+        return _mcp_content(
+            mcp_call(
+                config,
+                "sheets",
+                "batch_clear_values",
+                {"spreadsheetId": spreadsheet_id, "ranges": [range_name]},
+                logger=logger,
+            )
+        )
+    service = api_client(config, "sheets", "v4")
+    return service.spreadsheets().values().clear(spreadsheetId=spreadsheet_id, range=range_name).execute()
+
+
+def batch_update_spreadsheet(
+    config: Config,
+    logger: logging.Logger,
+    spreadsheet_id: str,
+    requests: List[dict],
+) -> dict:
+    if config.google_backend == "mcp":
+        return _mcp_content(
+            mcp_call(
+                config,
+                "sheets",
+                "update_spreadsheet",
+                {"spreadsheetId": spreadsheet_id, "requests": requests},
+                logger=logger,
+            )
+        )
+    service = api_client(config, "sheets", "v4")
+    return service.spreadsheets().batchUpdate(spreadsheetId=spreadsheet_id, body={"requests": requests}).execute()
+
+
+def get_spreadsheet_content(
+    config: Config,
+    logger: logging.Logger,
+    spreadsheet_id: str,
+    fields: Optional[str] = None,
+) -> dict:
+    if config.google_backend == "mcp":
+        arguments = {"spreadsheetId": spreadsheet_id}
+        if fields:
+            arguments["fields"] = fields
+        return _mcp_content(mcp_call(config, "sheets", "get_spreadsheet", arguments, logger=logger))
+    service = api_client(config, "sheets", "v4")
+    kwargs = {"spreadsheetId": spreadsheet_id}
+    if fields:
+        kwargs["fields"] = fields
+    return service.spreadsheets().get(**kwargs).execute()
+
+
+def create_spreadsheet(config: Config, logger: logging.Logger, title: str) -> dict:
+    if config.google_backend == "mcp":
+        created = mcp_call(
+            config,
+            "drive",
+            "create_file",
+            {
+                "title": title,
+                "mimeType": "application/vnd.google-apps.spreadsheet",
+            },
+            logger=logger,
+        )
+        return {
+            "spreadsheetId": created.get("id"),
+            "properties": {"title": created.get("title") or title},
+        }
+    service = api_client(config, "sheets", "v4")
+    return service.spreadsheets().create(body={"properties": {"title": title}}, fields="spreadsheetId").execute()
+
+
+def read_sheet_handler(config: Config, logger: logging.Logger, spreadsheet_id: str, range_name: str) -> str:
+    try:
+        result = get_values(config, logger, spreadsheet_id, range_name)
         values = result.get("values", [])
 
         if not values:
@@ -42,25 +188,9 @@ def append_row_handler(
     config: Config, logger: logging.Logger, spreadsheet_id: str, range_name: str, values: List[str]
 ) -> str:
     try:
-        service = api_client(config, 'sheets', 'v4')
-
-        body = {"values": [values]}
-
-        result = (
-            service.spreadsheets()
-            .values()
-            .append(
-                spreadsheetId=spreadsheet_id,
-                range=range_name,
-                valueInputOption="USER_ENTERED",
-                body=body,
-            )
-            .execute()
-        )
-
-        return (
-            f"Successfully appended {result.get('updates').get('updatedCells')} cells."
-        )
+        result = append_values(config, logger, spreadsheet_id, range_name, [values])
+        updates = result.get("updates") or {}
+        return f"Successfully appended {updates.get('updatedCells')} cells."
     except Exception as e:
         return f"Error appending row: {str(e)}"
 
@@ -73,22 +203,7 @@ def update_sheet_handler(
     values: List[List[str]],
 ) -> str:
     try:
-        service = api_client(config, 'sheets', 'v4')
-
-        body = {"values": values}
-
-        result = (
-            service.spreadsheets()
-            .values()
-            .update(
-                spreadsheetId=spreadsheet_id,
-                range=range_name,
-                valueInputOption="USER_ENTERED",
-                body=body,
-            )
-            .execute()
-        )
-
+        result = update_values(config, logger, spreadsheet_id, range_name, values)
         return f"Successfully updated {result.get('updatedCells')} cells."
     except Exception as e:
         return f"Error updating sheet: {str(e)}"
@@ -96,40 +211,20 @@ def update_sheet_handler(
 
 def create_spreadsheet_handler(config: Config, logger: logging.Logger, title: str) -> str:
     try:
-        service = api_client(config, 'sheets', 'v4')
-
-        spreadsheet = {"properties": {"title": title}}
-        spreadsheet = (
-            service.spreadsheets()
-            .create(body=spreadsheet, fields="spreadsheetId")
-            .execute()
-        )
+        spreadsheet = create_spreadsheet(config, logger, title)
         return f"Created spreadsheet with ID: {spreadsheet.get('spreadsheetId')}"
     except Exception as e:
         return f"Error creating spreadsheet: {str(e)}"
 
 
-def add_sheet_handler(
-    config: Config, logger: logging.Logger, spreadsheet_id: str, title: str
-) -> str:
+def add_sheet_handler(config: Config, logger: logging.Logger, spreadsheet_id: str, title: str) -> str:
     try:
-        service = api_client(config, 'sheets', 'v4')
-
-        requests = [
-            {
-                "addSheet": {
-                    "properties": {
-                        "title": title,
-                    }
-                }
-            }
-        ]
-
-        body = {"requests": requests}
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id, body=body
-        ).execute()
-
+        batch_update_spreadsheet(
+            config,
+            logger,
+            spreadsheet_id,
+            [{"addSheet": {"properties": {"title": title}}}],
+        )
         return f"Added sheet '{title}' to spreadsheet."
     except Exception as e:
         return f"Error adding sheet: {str(e)}"
@@ -144,13 +239,9 @@ def clear_range_handler(
 ) -> str:
     """Clear range with auto dry-run for large ranges."""
     try:
-        service = api_client(config, 'sheets', 'v4')
-
         # Analyze the range to decide whether confirmation is needed
         try:
-            result = service.spreadsheets().values().get(
-                spreadsheetId=spreadsheet_id, range=range_name
-            ).execute()
+            result = get_values(config, logger, spreadsheet_id, range_name)
             values = result.get("values", [])
 
             rows = len(values)
@@ -163,27 +254,21 @@ def clear_range_handler(
 
         # Auto dry-run for large ranges (>100 cells)
         if total_cells > 100 and not confirm:
-            logger.warning(
-                "Large range clear blocked: %s (%s cells)", range_name, total_cells
-            )
-            result = f"🔍 DRY RUN: Large range detected ({total_cells:,} cells)\n\n"
-            result += f"Would clear range: {range_name}\n\n"
-            result += "📊 Current data analysis:\n"
-            result += f"  • Total cells: {total_cells:,}\n"
-            result += f"  • Filled cells: {filled_cells:,} "
-            result += f"({filled_cells/total_cells*100:.1f}%)\n"
-            result += f"  • Empty cells: {total_cells-filled_cells:,}\n\n"
-            result += (
-                f"⚠️ WARNING: This will delete all data in {filled_cells:,} cells\n\n"
-            )
-            result += "✅ To proceed: clear_range(..., confirm=True)\n"
-            result += "💡 Safer option: Clear specific columns instead of entire sheet"
-            return result
+            logger.warning("Large range clear blocked: %s (%s cells)", range_name, total_cells)
+            preview = f"🔍 DRY RUN: Large range detected ({total_cells:,} cells)\n\n"
+            preview += f"Would clear range: {range_name}\n\n"
+            preview += "📊 Current data analysis:\n"
+            preview += f"  • Total cells: {total_cells:,}\n"
+            preview += f"  • Filled cells: {filled_cells:,} "
+            preview += f"({filled_cells / total_cells * 100:.1f}%)\n"
+            preview += f"  • Empty cells: {total_cells - filled_cells:,}\n\n"
+            preview += f"⚠️ WARNING: This will delete all data in {filled_cells:,} cells\n\n"
+            preview += "✅ To proceed: clear_range(..., confirm=True)\n"
+            preview += "💡 Safer option: Clear specific columns instead of entire sheet"
+            return preview
 
         # Clear range
-        service.spreadsheets().values().clear(
-            spreadsheetId=spreadsheet_id, range=range_name
-        ).execute()
+        clear_values(config, logger, spreadsheet_id, range_name)
 
         logger.info(
             "Range cleared: %s / %s (%s cells)",
@@ -211,13 +296,9 @@ def sheet_create_filter_view_handler(
 ) -> str:
     """Create a filter view for a sheet with a specified grid range."""
     try:
-        service = api_client(config, 'sheets', 'v4')
-
         # If end_row/end_col not provided, use sheet properties
         if end_row is None or end_col is None:
-            meta = service.spreadsheets().get(
-                spreadsheetId=spreadsheet_id, fields="sheets.properties"
-            ).execute()
+            meta = get_spreadsheet_content(config, logger, spreadsheet_id, fields="sheets.properties")
             for s in meta.get("sheets", []):
                 props = s.get("properties", {})
                 if props.get("sheetId") == sheet_id:
@@ -236,17 +317,9 @@ def sheet_create_filter_view_handler(
             "endColumnIndex": end_col,
         }
 
-        requests = [
-            {
-                "addFilterView": {
-                    "filter": {"title": title, "range": range_obj}
-                }
-            }
-        ]
+        requests = [{"addFilterView": {"filter": {"title": title, "range": range_obj}}}]
 
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id, body={"requests": requests}
-        ).execute()
+        batch_update_spreadsheet(config, logger, spreadsheet_id, requests)
 
         logger.info(
             "Filter view created: %s sheet=%s title=%s",
@@ -265,11 +338,7 @@ def sheet_export_csv_handler(
 ) -> str:
     """Export range to CSV (values only)."""
     try:
-        service = api_client(config, 'sheets', 'v4')
-
-        result = service.spreadsheets().values().get(
-            spreadsheetId=spreadsheet_id, range=range_name
-        ).execute()
+        result = get_values(config, logger, spreadsheet_id, range_name)
         values = result.get("values", [])
 
         if not values:
@@ -310,11 +379,7 @@ def sheet_find_replace_handler(
         if not find_text:
             return "Error: find_text is required."
 
-        service = api_client(config, 'sheets', 'v4')
-
-        result = service.spreadsheets().values().get(
-            spreadsheetId=spreadsheet_id, range=range_name
-        ).execute()
+        result = get_values(config, logger, spreadsheet_id, range_name)
         values = result.get("values", [])
 
         if not values:
@@ -355,12 +420,7 @@ def sheet_find_replace_handler(
             logger.info("Find/replace dry-run: %s matches=%s", range_name, len(matches))
             return output
 
-        service.spreadsheets().values().update(
-            spreadsheetId=spreadsheet_id,
-            range=range_name,
-            valueInputOption="USER_ENTERED",
-            body={"values": updated},
-        ).execute()
+        update_values(config, logger, spreadsheet_id, range_name, updated)
 
         logger.info("Find/replace applied: %s matches=%s", range_name, len(matches))
         return f"✅ Replaced {len(matches)} occurrence(s)."
@@ -388,8 +448,6 @@ def sheet_create_named_range_handler(
 ) -> str:
     """Create a named range in a spreadsheet using grid indexes."""
     try:
-        service = api_client(config, 'sheets', 'v4')
-
         requests = [
             {
                 "addNamedRange": {
@@ -407,9 +465,7 @@ def sheet_create_named_range_handler(
             }
         ]
 
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id, body={"requests": requests}
-        ).execute()
+        batch_update_spreadsheet(config, logger, spreadsheet_id, requests)
 
         logger.info("Named range created: %s sheet=%s", name, sheet_id)
         return f"✅ Named range created: {name}"
@@ -418,34 +474,13 @@ def sheet_create_named_range_handler(
         return f"Error creating named range: {str(e)}"
 
 
-def get_spreadsheet_meta_handler(
-    config: Config, logger: logging.Logger, spreadsheet_id: str
-) -> str:
+def get_spreadsheet_meta_handler(config: Config, logger: logging.Logger, spreadsheet_id: str) -> str:
     try:
-        if config.google_backend == "mcp":
-            result = mcp_call(
-                config,
-                "sheets",
-                "get_spreadsheet",
-                {
-                    "spreadsheetId": spreadsheet_id,
-                    "fields": ["properties.title", "sheets.properties"],
-                },
-                logger=logger,
-            )
-            sheet_metadata = result.get("content") or {}
-        else:
-            service = api_client(config, 'sheets', 'v4')
-            sheet_metadata = (
-                service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
-            )
+        sheet_metadata = get_spreadsheet_content(config, logger, spreadsheet_id)
         properties = sheet_metadata.get("properties", {})
         sheets = sheet_metadata.get("sheets", [])
 
-        output = (
-            f"Spreadsheet: {properties.get('title')} (ID: {spreadsheet_id})\n"
-            "Sheets:\n"
-        )
+        output = f"Spreadsheet: {properties.get('title')} (ID: {spreadsheet_id})\nSheets:\n"
         for sheet in sheets:
             props = sheet.get("properties", {})
             output += f"- {props.get('title')} (ID: {props.get('sheetId')})\n"
