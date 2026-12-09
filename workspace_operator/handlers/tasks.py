@@ -4,18 +4,32 @@ import logging
 from typing import Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 
 
 def _service(config: Config):
     return api_client(config, 'tasks', 'v1')
 
 
+def _mcp_tasklist_id(tasklist_id: str) -> str:
+    """Google MCP uses '~default'; REST uses '@default'."""
+    value = str(tasklist_id or "").strip()
+    if value in ("", "@default", "~default"):
+        return "~default"
+    return value
+
+
 def tasks_list_lists_handler(config: Config, logger: logging.Logger) -> str:
     try:
-        service = _service(config)
-        response = service.tasklists().list(maxResults=100).execute()
-        items = response.get("items", [])
+        if config.google_backend == "mcp":
+            response = mcp_call(
+                config, "tasks", "list_task_lists", {}, logger=logger
+            )
+            items = response.get("taskLists", [])
+        else:
+            service = _service(config)
+            response = service.tasklists().list(maxResults=100).execute()
+            items = response.get("items", [])
         if not items:
             return "No task lists found."
         lines = ["Task lists:"]
@@ -35,23 +49,45 @@ def tasks_list_handler(
     max_results: int = 50,
 ) -> str:
     try:
-        service = _service(config)
-        response = (
-            service.tasks()
-            .list(
-                tasklist=tasklist_id or "@default",
-                showCompleted=bool(show_completed),
-                maxResults=max(1, min(int(max_results or 50), 100)),
+        limit = max(1, min(int(max_results or 50), 100))
+        if config.google_backend == "mcp":
+            response = mcp_call(
+                config,
+                "tasks",
+                "list_tasks",
+                {
+                    "filter": {
+                        "taskListId": _mcp_tasklist_id(tasklist_id),
+                        "state": "ALL" if show_completed else "UNCOMPLETED",
+                    },
+                    "pageSize": limit,
+                },
+                logger=logger,
             )
-            .execute()
-        )
-        items = response.get("items", [])
+            items = response.get("tasks", [])
+        else:
+            service = _service(config)
+            response = (
+                service.tasks()
+                .list(
+                    tasklist=tasklist_id or "@default",
+                    showCompleted=bool(show_completed),
+                    maxResults=limit,
+                )
+                .execute()
+            )
+            items = response.get("items", [])
         if not items:
             return "No tasks found."
         lines = [f"Tasks in {tasklist_id or '@default'}:"]
         for item in items:
-            status = "x" if item.get("status") == "completed" else " "
-            due = item.get("due")
+            completed = item.get("completed") if config.google_backend == "mcp" else item.get("status") == "completed"
+            status = "x" if completed else " "
+            due = (
+                item.get("deadlineDate") or item.get("scheduledDate")
+                if config.google_backend == "mcp"
+                else item.get("due")
+            )
             due_text = f" — due {due[:10]}" if isinstance(due, str) else ""
             lines.append(
                 f"- [{status}] {item.get('title', '(untitled)')}{due_text} (ID: {item.get('id')})"

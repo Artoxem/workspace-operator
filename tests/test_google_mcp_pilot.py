@@ -26,6 +26,10 @@ from workspace_operator.handlers.gmail_threads import (
     _format_mcp_thread,
     gmail_get_thread_handler,
 )
+from workspace_operator.handlers.tasks import (
+    tasks_list_handler,
+    tasks_list_lists_handler,
+)
 
 LOGGER = logging.getLogger("test.google-mcp-pilot")
 
@@ -439,3 +443,58 @@ def test_gmail_filters_use_mcp_without_rest():
     assert "from=boss@example.com" in result
     assert "addLabelIds=['Label_1']" in result
     call.assert_called_once_with(mcp_config(), "gmail", "list_filters", {}, logger=LOGGER)
+
+def test_tasks_task_lists_use_mcp_without_rest():
+    sample = {
+        "taskLists": [
+            {"id": "~default", "title": "My Tasks", "lastModified": "2026-12-09T10:00:00Z"}
+        ],
+        "hasMoreItems": False,
+    }
+    with mock.patch(
+        "workspace_operator.handlers.tasks.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.tasks.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = tasks_list_lists_handler(mcp_config(), LOGGER)
+
+    assert "Task lists:" in result
+    assert "My Tasks (ID: ~default)" in result
+    call.assert_called_once_with(mcp_config(), "tasks", "list_task_lists", {}, logger=LOGGER)
+
+
+def test_tasks_list_uses_mcp_filters_and_default_id():
+    sample = {
+        "tasks": [
+            {
+                "id": "t1",
+                "title": "Send report",
+                "completed": False,
+                "deadlineDate": "2026-12-10",
+                "taskListId": "~default",
+            }
+        ]
+    }
+    with mock.patch(
+        "workspace_operator.handlers.tasks.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.tasks.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = tasks_list_handler(
+            mcp_config(), LOGGER, tasklist_id="@default", show_completed=True, max_results=10
+        )
+
+    assert "Tasks in @default:" in result
+    assert "[ ] Send report — due 2026-12-10 (ID: t1)" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "tasks",
+        "list_tasks",
+        {
+            "filter": {"taskListId": "~default", "state": "ALL"},
+            "pageSize": 10,
+        },
+        logger=LOGGER,
+    )
