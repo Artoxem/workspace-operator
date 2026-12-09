@@ -234,15 +234,48 @@ def test_delete_draft_is_explicitly_unsupported_without_rest():
     call.assert_not_called()
 
 
-def test_reply_all_draft_is_rejected_instead_of_losing_recipients():
+def test_reply_all_draft_resolves_self_and_builds_to_cc():
+    original = {
+        "sender": "sender@example.com",
+        "toRecipients": ["me@example.com"],
+        "ccRecipients": ["other@example.com"],
+        "subject": "Subject",
+    }
+    sent_index = {"threads": [{"messages": [{"sender": "me@example.com"}]}]}
+    draft = {
+        "id": "d1",
+        "threadId": "t1",
+        "toRecipients": ["sender@example.com"],
+        "ccRecipients": ["other@example.com"],
+    }
     with (
-        mock.patch("workspace_operator.handlers.gmail_threads.mcp_call") as call,
+        mock.patch(
+            "workspace_operator.handlers.gmail_threads.mcp_call",
+            side_effect=[original, sent_index, draft],
+        ) as call,
         no_rest("gmail_threads"),
     ):
         result = gmail_reply_handler(mcp_config(), LOGGER, "m1", "Reply", reply_all=True, draft_mode=True)
 
-    assert "cannot expand reply-all recipients" in result
-    call.assert_not_called()
+    assert "Cc: other@example.com" in result
+    create = call.call_args_list[2].args[3]
+    assert create["to"] == ["sender@example.com"]
+    assert create["cc"] == ["other@example.com"]
+
+
+def test_reply_all_draft_without_self_address_creates_nothing():
+    original = {"sender": "sender@example.com", "toRecipients": ["me@example.com"]}
+    with (
+        mock.patch(
+            "workspace_operator.handlers.gmail_threads.mcp_call",
+            side_effect=[original, {"threads": []}],
+        ) as call,
+        no_rest("gmail_threads"),
+    ):
+        result = gmail_reply_handler(mcp_config(), LOGGER, "m1", "Reply", reply_all=True, draft_mode=True)
+
+    assert "could not determine safe reply recipients" in result
+    assert call.call_count == 2
 
 
 def test_reply_draft_resolves_original_sender_before_creation():

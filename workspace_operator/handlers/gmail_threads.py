@@ -298,6 +298,48 @@ def gmail_get_thread_handler(
         return f"Error reading thread: {str(e)}"
 
 
+def _mcp_self_email(config: Config, logger: logging.Logger) -> str:
+    """Resolve the authenticated address from a message already sent by it."""
+    result = mcp_call(
+        config,
+        "gmail",
+        "search_threads",
+        {"query": "in:sent", "pageSize": 1},
+        logger=logger,
+    )
+    for thread in result.get("threads") or []:
+        for message in thread.get("messages") or []:
+            addresses = _mcp_address_list(message.get("sender"))
+            if addresses:
+                return addresses[0]
+    return ""
+
+
+def _mcp_reply_recipients(original: dict, self_email: str, reply_all: bool) -> tuple[List[str], List[str]]:
+    sender = _mcp_address_list(original.get("sender"))
+    if not reply_all:
+        return sender, []
+    self_lower = self_email.strip().lower()
+    if not self_lower:
+        return [], []
+    candidates = (
+        sender + _mcp_address_list(original.get("toRecipients")) + _mcp_address_list(original.get("ccRecipients"))
+    )
+    others: List[str] = []
+    for address in candidates:
+        if address.lower() == self_lower or address.lower() in {item.lower() for item in others}:
+            continue
+        others.append(address)
+    if not others:
+        return [], []
+    if sender and sender[0].lower() != self_lower:
+        primary = sender
+        sender_lower = {item.lower() for item in sender}
+        cc = [item for item in others if item.lower() not in sender_lower]
+        return primary, cc
+    return others, []
+
+
 def gmail_reply_handler(
     config: Config,
     logger: logging.Logger,
@@ -312,12 +354,6 @@ def gmail_reply_handler(
 
         if config.google_backend == "mcp":
             if draft_mode:
-                if reply_all:
-                    return (
-                        "Error: Google Gmail MCP create_draft cannot expand reply-all "
-                        "recipients. Use draft_mode=False for a confirmed reply-all, "
-                        "or reply_all=False for a sender-only draft."
-                    )
                 original = mcp_call(
                     config,
                     "gmail",
@@ -325,30 +361,37 @@ def gmail_reply_handler(
                     {"messageId": message_id, "messageFormat": "PLAIN_TEXT"},
                     logger=logger,
                 )
-                reply_to = _mcp_address_list(original.get("sender"))
+                self_email = _mcp_self_email(config, logger) if reply_all else ""
+                reply_to, reply_cc = _mcp_reply_recipients(original, self_email, reply_all)
                 if not reply_to:
                     return (
-                        "Error: Google Gmail MCP did not return the original sender; "
-                        "no reply draft was created because it could have no recipient."
+                        "Error: Google Gmail MCP could not determine safe reply recipients; no reply draft was created."
                     )
+                arguments = {
+                    "replyToMessageId": message_id,
+                    "to": reply_to,
+                    "body": body_text,
+                }
+                if reply_cc:
+                    arguments["cc"] = reply_cc
                 draft = mcp_call(
                     config,
                     "gmail",
                     "create_draft",
-                    {
-                        "replyToMessageId": message_id,
-                        "to": reply_to,
-                        "body": body_text,
-                    },
+                    arguments,
                     logger=logger,
                 )
                 draft_recipients = _mcp_address_list(draft.get("toRecipients")) or reply_to
+                draft_cc = _mcp_address_list(draft.get("ccRecipients")) or reply_cc
                 draft_recipient_text = ", ".join(draft_recipients)
+                draft_cc_text = ", ".join(draft_cc)
                 draft_subject = reply_subject(original.get("subject"))
                 logger.info("Reply draft created: %s (thread %s)", draft.get("id"), draft.get("threadId"))
                 lines = [f"Draft reply created (Draft ID: {draft.get('id')}, thread: {draft.get('threadId')})."]
                 if draft_recipient_text:
                     lines.append(f"To: {draft_recipient_text}")
+                if draft_cc_text:
+                    lines.append(f"Cc: {draft_cc_text}")
                 if draft_subject:
                     lines.append(f"Subject: {draft_subject}")
                 lines.extend(["", "Saved as a draft — nothing was sent."])
