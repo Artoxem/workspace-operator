@@ -1,6 +1,7 @@
 """Google MCP confirmation records and browser page."""
 
 import logging
+from dataclasses import replace
 
 import pytest
 from mcp import types
@@ -10,6 +11,7 @@ from starlette.testclient import TestClient
 from workspace_operator.approvals import ApprovalError, ApprovalStore
 from workspace_operator.config import Config
 from workspace_operator.google_approvals import (
+    _wait_seconds,
     display_from_challenge,
     resolve_google_confirmation,
 )
@@ -263,3 +265,11 @@ def test_google_page_post_records_the_exact_choice(tmp_path):
     chosen = store.get(record["id"])
     assert chosen["status"] == "approved"
     assert chosen["google_choice"] == "ALLOW_ONCE"
+
+def test_google_wait_requires_a_fresh_browser_helper(tmp_path):
+    cfg = replace(config(tmp_path), google_approval_wait=5)
+    store = ApprovalStore(cfg)
+
+    assert _wait_seconds(cfg, store) == 0
+    assert store.touch_heartbeat() is True
+    assert _wait_seconds(cfg, store) == 5

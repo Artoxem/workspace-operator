@@ -26,10 +26,14 @@ def _field(value: Any, name: str, default: Any = None) -> Any:
 
 def display_from_challenge(challenge: Any) -> Dict[str, Any]:
     """Turn Google's approval_choice elicitation into safe display data."""
-    requests = getattr(challenge, "input_requests", None) or {}
-    request = requests.get("approval_choice") if isinstance(requests, dict) else None
-    if request is None and isinstance(requests, dict) and requests:
-        request = next(iter(requests.values()))
+    input_requests = getattr(challenge, "input_requests", None) or {}
+    request = (
+        input_requests.get("approval_choice")
+        if isinstance(input_requests, dict)
+        else None
+    )
+    if request is None and isinstance(input_requests, dict) and input_requests:
+        request = next(iter(input_requests.values()))
     params = _field(request, "params", request)
     schema = _field(params, "requested_schema", {}) or {}
     properties = schema.get("properties") if isinstance(schema, dict) else {}
@@ -70,12 +74,13 @@ def _wait_seconds(config: Any, store: ApprovalStore) -> int:
         wait = 0
     if wait <= 0:
         return 0
-    if getattr(config, "approval_helper_heartbeat", False):
-        try:
-            if not store.heartbeat_fresh():
-                return 0
-        except Exception:  # noqa: BLE001 - a broken marker must not approve anything
+    # A Google challenge needs a human surface. Without a fresh helper marker
+    # return the pending approval id instead of blocking a headless call.
+    try:
+        if not store.heartbeat_fresh():
             return 0
+    except Exception:  # noqa: BLE001 - a broken marker must not approve anything
+        return 0
     return wait
 
 
