@@ -63,6 +63,19 @@ def reply_recipients(headers: Dict[str, str], self_email: str, reply_all: bool =
     return ", ".join(seen)
 
 
+def _mcp_address_list(value: Any) -> List[str]:
+    """Flatten MCP string/list/principal fields into unique plain addresses."""
+    items = value if isinstance(value, list) else [value] if value else []
+    addresses: List[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            item = item.get("email") or item.get("address") or ""
+        for _, address in getaddresses([str(item)]):
+            if address and address.lower() not in {seen.lower() for seen in addresses}:
+                addresses.append(address)
+    return addresses
+
+
 def reply_reference(headers: Dict[str, str]) -> str:
     """Build the References chain: existing References + original Message-ID."""
     existing = clean_text(headers.get("References"))
@@ -305,21 +318,39 @@ def gmail_reply_handler(
                         "recipients. Use draft_mode=False for a confirmed reply-all, "
                         "or reply_all=False for a sender-only draft."
                     )
+                original = mcp_call(
+                    config,
+                    "gmail",
+                    "get_message",
+                    {"messageId": message_id, "messageFormat": "PLAIN_TEXT"},
+                    logger=logger,
+                )
+                reply_to = _mcp_address_list(original.get("sender"))
+                if not reply_to:
+                    return (
+                        "Error: Google Gmail MCP did not return the original sender; "
+                        "no reply draft was created because it could have no recipient."
+                    )
                 draft = mcp_call(
                     config,
                     "gmail",
                     "create_draft",
-                    {"replyToMessageId": message_id, "body": body_text},
+                    {
+                        "replyToMessageId": message_id,
+                        "to": reply_to,
+                        "body": body_text,
+                    },
                     logger=logger,
                 )
-                recipients = _mcp_recipients(draft.get("toRecipients"))
-                subject = clean_text(draft.get("subject"), single_line=True)
+                draft_recipients = _mcp_address_list(draft.get("toRecipients")) or reply_to
+                draft_recipient_text = ", ".join(draft_recipients)
+                draft_subject = reply_subject(original.get("subject"))
                 logger.info("Reply draft created: %s (thread %s)", draft.get("id"), draft.get("threadId"))
                 lines = [f"Draft reply created (Draft ID: {draft.get('id')}, thread: {draft.get('threadId')})."]
-                if recipients:
-                    lines.append(f"To: {recipients}")
-                if subject:
-                    lines.append(f"Subject: {subject}")
+                if draft_recipient_text:
+                    lines.append(f"To: {draft_recipient_text}")
+                if draft_subject:
+                    lines.append(f"Subject: {draft_subject}")
                 lines.extend(["", "Saved as a draft — nothing was sent."])
                 return "\n".join(lines)
 

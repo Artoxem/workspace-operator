@@ -1,6 +1,9 @@
 """Gmail draft/send/reply routing through Google's managed MCP endpoint."""
 
+import base64
 import logging
+import tempfile
+from pathlib import Path
 from unittest import mock
 
 from workspace_operator.config import Config
@@ -8,6 +11,7 @@ from workspace_operator.handlers.gmail import (
     create_draft_handler,
     send_draft_handler,
     send_email_handler,
+    send_with_attachments_handler,
 )
 from workspace_operator.handlers.gmail_drafts import (
     delete_draft_handler,
@@ -156,6 +160,68 @@ def test_list_drafts_uses_full_mcp_view():
     )
 
 
+def test_create_and_update_draft_split_multiple_addresses_for_mcp():
+    with (
+        mock.patch("workspace_operator.handlers.gmail.mcp_call", return_value={"id": "d1"}) as create_call,
+        mock.patch(
+            "workspace_operator.handlers.gmail_drafts.mcp_call",
+            return_value={"id": "d1"},
+        ) as update_call,
+        no_rest("gmail"),
+        no_rest("gmail_drafts"),
+    ):
+        create_draft_handler(
+            mcp_config(),
+            LOGGER,
+            "Alice <alice@example.com>, bob@example.com",
+            "Subject",
+            "Body",
+        )
+        update_draft_handler(
+            mcp_config(),
+            LOGGER,
+            "d1",
+            "Alice <alice@example.com>, bob@example.com",
+            "Subject",
+            "Body",
+        )
+
+    expected = ["alice@example.com", "bob@example.com"]
+    assert create_call.call_args.args[3]["to"] == expected
+    assert update_call.call_args.args[3]["to"] == expected
+
+
+def test_list_drafts_follows_next_page_when_google_returns_an_empty_page():
+    pages = [
+        {"drafts": [], "nextPageToken": "p2"},
+        {
+            "drafts": [
+                {
+                    "id": "d1",
+                    "toRecipients": ["me@example.com"],
+                    "subject": "Found later",
+                }
+            ]
+        },
+    ]
+    with (
+        mock.patch(
+            "workspace_operator.handlers.gmail_drafts.mcp_call",
+            side_effect=pages,
+        ) as call,
+        no_rest("gmail_drafts"),
+    ):
+        result = list_drafts_handler(mcp_config(), LOGGER, limit=10)
+
+    assert "d1 · to: me@example.com · subject: Found later" in result
+    assert call.call_count == 2
+    assert call.call_args_list[1].args[3] == {
+        "pageSize": 10,
+        "view": "DRAFT_VIEW_FULL",
+        "pageToken": "p2",
+    }
+
+
 def test_delete_draft_is_explicitly_unsupported_without_rest():
     with (
         mock.patch("workspace_operator.handlers.gmail_drafts.mcp_call") as call,
@@ -179,28 +245,54 @@ def test_reply_all_draft_is_rejected_instead_of_losing_recipients():
     call.assert_not_called()
 
 
-def test_reply_draft_uses_reply_to_message_id():
-    draft = {
-        "id": "d1",
-        "threadId": "t1",
-        "subject": "Re: Subject",
-        "toRecipients": [{"email": "sender@example.com"}],
-    }
+def test_reply_draft_resolves_original_sender_before_creation():
+    original = {"sender": "Sender Name <sender@example.com>", "subject": "Subject"}
+    draft = {"id": "d1", "threadId": "t1"}
     with (
-        mock.patch("workspace_operator.handlers.gmail_threads.mcp_call", return_value=draft) as call,
+        mock.patch(
+            "workspace_operator.handlers.gmail_threads.mcp_call",
+            side_effect=[original, draft],
+        ) as call,
         no_rest("gmail_threads"),
     ):
         result = gmail_reply_handler(mcp_config(), LOGGER, "m1", "Reply", draft_mode=True)
 
     assert "Draft reply created (Draft ID: d1, thread: t1)" in result
     assert "To: sender@example.com" in result
-    call.assert_called_once_with(
+    assert "Subject: Re: Subject" in result
+    assert call.call_count == 2
+    call.assert_any_call(
+        mcp_config(),
+        "gmail",
+        "get_message",
+        {"messageId": "m1", "messageFormat": "PLAIN_TEXT"},
+        logger=LOGGER,
+    )
+    call.assert_any_call(
         mcp_config(),
         "gmail",
         "create_draft",
-        {"replyToMessageId": "m1", "body": "Reply"},
+        {
+            "replyToMessageId": "m1",
+            "to": ["sender@example.com"],
+            "body": "Reply",
+        },
         logger=LOGGER,
     )
+
+
+def test_reply_draft_without_original_sender_is_not_created():
+    with (
+        mock.patch(
+            "workspace_operator.handlers.gmail_threads.mcp_call",
+            side_effect=[{"id": "m1"}],
+        ) as call,
+        no_rest("gmail_threads"),
+    ):
+        result = gmail_reply_handler(mcp_config(), LOGGER, "m1", "Reply", draft_mode=True)
+
+    assert "no reply draft was created" in result
+    assert call.call_count == 1
 
 
 def test_immediate_reply_uses_native_reply_tool():
@@ -248,3 +340,109 @@ def test_gmail_mcp_write_error_does_not_fall_back_to_rest():
         result = send_draft_handler(mcp_config(), LOGGER, "d1")
 
     assert result == "Error sending draft: MCP unavailable"
+
+
+def test_send_email_and_create_draft_do_not_fall_back_after_mcp_error():
+    with (
+        mock.patch(
+            "workspace_operator.handlers.gmail.mcp_call",
+            side_effect=RuntimeError("MCP unavailable"),
+        ),
+        no_rest("gmail"),
+    ):
+        sent = send_email_handler(mcp_config(), LOGGER, "me@example.com", "Subject", "Body", draft_mode=False)
+        drafted = create_draft_handler(mcp_config(), LOGGER, "me@example.com", "Subject", "Body")
+
+    assert sent == "Error sending email: MCP unavailable"
+    assert drafted == "Error creating draft: MCP unavailable"
+
+
+def test_reply_draft_does_not_fall_back_after_read_error():
+    with (
+        mock.patch(
+            "workspace_operator.handlers.gmail_threads.mcp_call",
+            side_effect=RuntimeError("MCP unavailable"),
+        ),
+        no_rest("gmail_threads"),
+    ):
+        result = gmail_reply_handler(mcp_config(), LOGGER, "m1", "Reply", draft_mode=True)
+
+    assert result == "Error replying to message: MCP unavailable"
+
+
+def test_send_with_attachments_uses_base64_mcp_payload_in_draft_mode():
+    with tempfile.TemporaryDirectory() as directory:
+        attachment = Path(directory) / "note.txt"
+        attachment.write_bytes(b"hello mcp")
+        with (
+            mock.patch(
+                "workspace_operator.handlers.gmail.mcp_call",
+                return_value={"id": "d1"},
+            ) as call,
+            no_rest("gmail"),
+        ):
+            result = send_with_attachments_handler(
+                mcp_config(),
+                LOGGER,
+                "me@example.com",
+                "Subject",
+                "Body",
+                [str(attachment)],
+                draft_mode=True,
+            )
+
+    assert "EMAIL DRAFT CREATED (ID: d1)" in result
+    arguments = call.call_args.args[3]
+    assert arguments["to"] == ["me@example.com"]
+    assert arguments["attachments"] == [
+        {
+            "filename": "note.txt",
+            "mimeType": "text/plain",
+            "content": base64.b64encode(b"hello mcp").decode("ascii"),
+        }
+    ]
+
+
+def test_send_with_attachments_uses_mcp_send_message_without_rest():
+    with tempfile.TemporaryDirectory() as directory:
+        attachment = Path(directory) / "note.txt"
+        attachment.write_bytes(b"hello mcp")
+        with (
+            mock.patch(
+                "workspace_operator.handlers.gmail.mcp_call",
+                return_value={"id": "m1"},
+            ) as call,
+            no_rest("gmail"),
+        ):
+            result = send_with_attachments_handler(
+                mcp_config(),
+                LOGGER,
+                "me@example.com",
+                "Subject",
+                "Body",
+                [str(attachment)],
+                draft_mode=False,
+            )
+
+    assert result == "Email sent with 1 attachment(s). Message Id: m1"
+    assert call.call_args.args[2] == "send_message"
+    assert call.call_args.args[3]["attachments"][0]["filename"] == "note.txt"
+
+
+def test_send_with_attachments_validates_files_before_google_call():
+    with (
+        mock.patch("workspace_operator.handlers.gmail.mcp_call") as call,
+        no_rest("gmail"),
+    ):
+        result = send_with_attachments_handler(
+            mcp_config(),
+            LOGGER,
+            "me@example.com",
+            "Subject",
+            "Body",
+            ["/definitely/missing.txt"],
+            draft_mode=True,
+        )
+
+    assert "attachment not found" in result
+    call.assert_not_called()

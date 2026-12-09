@@ -1,9 +1,11 @@
 import base64
 import logging
+import mimetypes
 from email import encoders
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import getaddresses
 from pathlib import Path
 from typing import List, Optional
 
@@ -66,6 +68,17 @@ def _attachment_names(payload: dict) -> list[str]:
     return names
 
 
+def _mcp_email_addresses(value: str) -> List[str]:
+    """Parse one or more RFC 5322 addresses into MCP's plain-address list."""
+    addresses = [address for _, address in getaddresses([value]) if address]
+    if not addresses:
+        raise ValueError("at least one recipient email address is required")
+    for address in addresses:
+        if not validate_email(address):
+            raise ValueError(f"Invalid email format: {address}")
+    return addresses
+
+
 def _create_message(to: str, subject: str, message_text: str) -> dict:
     message = MIMEText(message_text)
     message["to"] = to
@@ -89,12 +102,13 @@ def send_email_handler(
             return f"Error: Invalid email format: {to}"
 
         if config.google_backend == "mcp":
+            recipients = _mcp_email_addresses(to)
             if draft_mode:
                 created_draft = mcp_call(
                     config,
                     "gmail",
                     "create_draft",
-                    {"to": [to], "subject": subject, "body": body_text},
+                    {"to": recipients, "subject": subject, "body": body_text},
                     logger=logger,
                 )
                 draft_id = created_draft["id"]
@@ -112,7 +126,7 @@ def send_email_handler(
                 config,
                 "gmail",
                 "send_message",
-                {"to": [to], "subject": subject, "body": body_text},
+                {"to": recipients, "subject": subject, "body": body_text},
                 logger=logger,
             )
             logger.info("Email sent: %s to %s", sent_message["id"], to)
@@ -193,7 +207,11 @@ def create_draft_handler(config: Config, logger: logging.Logger, to: str, subjec
                 config,
                 "gmail",
                 "create_draft",
-                {"to": [to], "subject": subject, "body": body_text},
+                {
+                    "to": _mcp_email_addresses(to),
+                    "subject": subject,
+                    "body": body_text,
+                },
                 logger=logger,
             )
             return f"Draft created. Draft Id: {created_draft['id']}"
@@ -600,6 +618,28 @@ def _create_message_with_attachments(to: str, subject: str, body_text: str, atta
     return {"raw": raw}
 
 
+def _mcp_attachment_payload(attachments: List[str]) -> List[dict]:
+    payloads = []
+    total = 0
+    for item in attachments:
+        path = Path(item).expanduser()
+        if not path.is_file():
+            raise FileNotFoundError(f"attachment not found: {item}")
+        content = path.read_bytes()
+        total += len(content)
+        if total > 20 * 1024 * 1024:
+            raise ValueError("attachments exceed the 20 MB limit")
+        mime_type, _ = mimetypes.guess_type(path.name)
+        payloads.append(
+            {
+                "filename": path.name,
+                "mimeType": mime_type or "application/octet-stream",
+                "content": base64.b64encode(content).decode("ascii"),
+            }
+        )
+    return payloads
+
+
 def send_with_attachments_handler(
     config: Config,
     logger: logging.Logger,
@@ -615,6 +655,43 @@ def send_with_attachments_handler(
             return f"Error: Invalid email format: {to}"
         if not attachments:
             return "Error: attachments must list at least one local file."
+
+        if config.google_backend == "mcp":
+            recipients = _mcp_email_addresses(to)
+            payloads = _mcp_attachment_payload(attachments)
+            names = ", ".join(Path(item).name for item in attachments)
+            if draft_mode:
+                draft = mcp_call(
+                    config,
+                    "gmail",
+                    "create_draft",
+                    {
+                        "to": recipients,
+                        "subject": subject,
+                        "body": body_text,
+                        "attachments": payloads,
+                    },
+                    logger=logger,
+                )
+                return (
+                    f"EMAIL DRAFT CREATED (ID: {draft['id']})\n\n"
+                    f"To: {to}\nSubject: {subject}\nAttachments: {names}\n\n"
+                    "Saved as a draft, not sent."
+                )
+            sent = mcp_call(
+                config,
+                "gmail",
+                "send_message",
+                {
+                    "to": recipients,
+                    "subject": subject,
+                    "body": body_text,
+                    "attachments": payloads,
+                },
+                logger=logger,
+            )
+            logger.info("Email with attachments sent: %s", sent.get("id"))
+            return f"Email sent with {len(attachments)} attachment(s). Message Id: {sent.get('id')}"
 
         message = _create_message_with_attachments(to, subject, body_text, attachments)
         service = api_client(config, "gmail", "v1")

@@ -5,7 +5,7 @@ import logging
 from ..config import Config
 from ..google_clients import api_client, mcp_call
 from ..text import clean_text
-from .gmail import _create_message, _mcp_recipients
+from .gmail import _create_message, _mcp_email_addresses, _mcp_recipients
 
 
 def _gmail(config: Config):
@@ -20,17 +20,28 @@ def _headers(message: dict) -> dict:
 def list_drafts_handler(config: Config, logger: logging.Logger, limit: int = 10) -> str:
     try:
         if config.google_backend == "mcp":
-            result = mcp_call(
-                config,
-                "gmail",
-                "list_drafts",
-                {
-                    "pageSize": max(1, min(limit, 50)),
-                    "view": "DRAFT_VIEW_FULL",
-                },
-                logger=logger,
-            )
-            drafts = result.get("drafts", [])
+            page_size = max(1, min(limit, 50))
+            drafts: list[dict] = []
+            page_token = None
+            seen_tokens = set()
+            for _ in range(5):
+                arguments = {"pageSize": page_size, "view": "DRAFT_VIEW_FULL"}
+                if page_token:
+                    arguments["pageToken"] = page_token
+                result = mcp_call(
+                    config,
+                    "gmail",
+                    "list_drafts",
+                    arguments,
+                    logger=logger,
+                )
+                page = result.get("drafts") or []
+                drafts.extend(page)
+                page_token = result.get("nextPageToken")
+                if not page_token or len(drafts) >= limit or page_token in seen_tokens:
+                    break
+                seen_tokens.add(page_token)
+            drafts = drafts[:limit]
             if not drafts:
                 return "No drafts."
             lines = [f"Drafts ({len(drafts)}):"]
@@ -123,7 +134,7 @@ def update_draft_handler(
                 "update_draft",
                 {
                     "draftId": draft_id,
-                    "to": [to],
+                    "to": _mcp_email_addresses(to),
                     "subject": subject,
                     "body": body_text,
                 },
