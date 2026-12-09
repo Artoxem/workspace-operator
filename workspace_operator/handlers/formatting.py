@@ -13,7 +13,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from .sheets import batch_update_spreadsheet, get_spreadsheet_content
 
 _CELL = re.compile(r"^([A-Za-z]*)(\d*)$")
 _HEX = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
@@ -59,7 +59,9 @@ def parse_a1_range(value: str) -> Dict[str, Optional[int]]:
         parsed = [(letters, digits), (letters, digits)]
 
     (start_letters, start_digits), (end_letters, end_digits) = parsed
-    kind = ("columns" if start_letters and not start_digits else "rows" if start_digits and not start_letters else "cells")
+    kind = (
+        "columns" if start_letters and not start_digits else "rows" if start_digits and not start_letters else "cells"
+    )
     if kind == "columns":
         if not (end_letters and not end_digits):
             raise ValueError(f"mixed range types: {value}")
@@ -124,32 +126,23 @@ def build_cell_format(
     if font_size is not None:
         text_format["fontSize"] = float(font_size)
     if text_color is not None:
-        text_format["foregroundColorStyle"] = {
-            "rgbColor": hex_to_color(text_color)
-        }
+        text_format["foregroundColorStyle"] = {"rgbColor": hex_to_color(text_color)}
     if text_format:
         cell_format["textFormat"] = text_format
 
     if number_format:
         cell_format["numberFormat"] = {"type": "NUMBER", "pattern": number_format}
     if background_color is not None:
-        cell_format["backgroundColorStyle"] = {
-            "rgbColor": hex_to_color(background_color)
-        }
+        cell_format["backgroundColorStyle"] = {"rgbColor": hex_to_color(background_color)}
     if horizontal_alignment is not None:
         alignment = str(horizontal_alignment).upper()
         if alignment not in ALIGNMENTS:
-            raise ValueError(
-                f"invalid alignment {horizontal_alignment!r}; "
-                f"use {', '.join(sorted(ALIGNMENTS))}"
-            )
+            raise ValueError(f"invalid alignment {horizontal_alignment!r}; use {', '.join(sorted(ALIGNMENTS))}")
         cell_format["horizontalAlignment"] = alignment
     if wrap is not None:
         strategy = str(wrap).upper()
         if strategy not in WRAP_STRATEGIES:
-            raise ValueError(
-                f"invalid wrap {wrap!r}; use {', '.join(sorted(WRAP_STRATEGIES))}"
-            )
+            raise ValueError(f"invalid wrap {wrap!r}; use {', '.join(sorted(WRAP_STRATEGIES))}")
         cell_format["wrapStrategy"] = strategy
 
     return cell_format
@@ -238,7 +231,6 @@ def build_requests(
     return requests
 
 
-
 def _grid_range(sheet_id: int, parsed: Dict[str, Optional[int]]) -> Dict[str, int]:
     """Translate parsed A1 indexes into the API GridRange shape."""
     grid: Dict[str, int] = {"sheetId": sheet_id}
@@ -300,16 +292,7 @@ def format_sheet_handler(
         if not spreadsheet_id:
             return "Error: spreadsheet_id is required."
 
-        service = api_client(config, 'sheets', 'v4')
-
-        meta = (
-            service.spreadsheets()
-            .get(
-                spreadsheetId=spreadsheet_id,
-                fields="sheets(properties(sheetId,title,gridProperties))",
-            )
-            .execute()
-        )
+        meta = get_spreadsheet_content(config, logger, spreadsheet_id)
         properties = _sheet_lookup(meta)
         sheet = _resolve_sheet(properties, sheet_name, range_name)
 
@@ -337,8 +320,7 @@ def format_sheet_handler(
         )
 
         if not cell_format and not any(
-            value is not None
-            for value in (column_width, row_height, freeze_rows, freeze_cols)
+            value is not None for value in (column_width, row_height, freeze_rows, freeze_cols)
         ):
             return "Error: nothing to format — pass at least one formatting option."
 
@@ -352,9 +334,7 @@ def format_sheet_handler(
             freeze_cols=freeze_cols,
         )
 
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id, body={"requests": requests}
-        ).execute()
+        batch_update_spreadsheet(config, logger, spreadsheet_id, requests)
 
         applied = []
         if cell_format:

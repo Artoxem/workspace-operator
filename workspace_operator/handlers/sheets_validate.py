@@ -4,7 +4,6 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
 from .formatting import (
     _grid_range,
     _resolve_sheet,
@@ -12,25 +11,14 @@ from .formatting import (
     hex_to_color,
     parse_a1_range,
 )
+from .sheets import batch_update_spreadsheet, get_spreadsheet_content
 
 BORDER_STYLES = {"SOLID", "DOTTED", "DASHED", "SOLID_MEDIUM", "SOLID_THICK", "NONE"}
 SIDES = ("top", "bottom", "left", "right", "innerHorizontal", "innerVertical")
 
 
-def _sheets(config: Config):
-    return api_client(config, 'sheets', 'v4')
-
-
-def _properties(service, spreadsheet_id: str) -> List[Dict[str, Any]]:
-    meta = (
-        service.spreadsheets()
-        .get(
-            spreadsheetId=spreadsheet_id,
-            fields="sheets(properties(sheetId,title,gridProperties))",
-        )
-        .execute()
-    )
-    return _sheet_lookup(meta)
+def _properties(config: Config, logger: logging.Logger, spreadsheet_id: str) -> List[Dict[str, Any]]:
+    return _sheet_lookup(get_spreadsheet_content(config, logger, spreadsheet_id))
 
 
 def set_data_validation_handler(
@@ -52,9 +40,7 @@ def set_data_validation_handler(
         if values:
             condition: Dict[str, Any] = {
                 "type": "ONE_OF_LIST",
-                "values": [
-                    {"userEnteredValue": str(item)} for item in values
-                ],
+                "values": [{"userEnteredValue": str(item)} for item in values],
             }
             label = f"list of {len(values)} value(s)"
         elif minimum is not None and maximum is not None:
@@ -69,10 +55,7 @@ def set_data_validation_handler(
         else:
             return "Error: pass values (list) or both minimum and maximum."
 
-        service = _sheets(config)
-        sheet = _resolve_sheet(
-            _properties(service, spreadsheet_id), sheet_name, range_name
-        )
+        sheet = _resolve_sheet(_properties(config, logger, spreadsheet_id), sheet_name, range_name)
         grid = _grid_range(sheet["sheetId"], parse_a1_range(range_name))
         rule = {
             "condition": condition,
@@ -82,14 +65,12 @@ def set_data_validation_handler(
         if input_message:
             rule["inputMessage"] = input_message
 
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id,
-            body={
-                "requests": [
-                    {"setDataValidation": {"range": grid, "rule": rule}}
-                ]
-            },
-        ).execute()
+        batch_update_spreadsheet(
+            config,
+            logger,
+            spreadsheet_id,
+            [{"setDataValidation": {"range": grid, "rule": rule}}],
+        )
         logger.info("Data validation set on %s", range_name)
         return f"Data validation set on {range_name}: {label} (strict={strict})."
     except Exception as e:
@@ -110,10 +91,7 @@ def protect_range_handler(
         if not spreadsheet_id or not range_name:
             return "Error: spreadsheet_id and range_name are required."
 
-        service = _sheets(config)
-        sheet = _resolve_sheet(
-            _properties(service, spreadsheet_id), sheet_name, range_name
-        )
+        sheet = _resolve_sheet(_properties(config, logger, spreadsheet_id), sheet_name, range_name)
         grid = _grid_range(sheet["sheetId"], parse_a1_range(range_name))
         protected: Dict[str, Any] = {
             "range": grid,
@@ -123,14 +101,12 @@ def protect_range_handler(
         if editors:
             protected["editors"] = {"users": [str(item) for item in editors]}
 
-        result = service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id,
-            body={
-                "requests": [
-                    {"addProtectedRange": {"protectedRange": protected}}
-                ]
-            },
-        ).execute()
+        result = batch_update_spreadsheet(
+            config,
+            logger,
+            spreadsheet_id,
+            [{"addProtectedRange": {"protectedRange": protected}}],
+        )
         protected_id = (
             (result.get("replies") or [{}])[0]
             .get("addProtectedRange", {})
@@ -139,9 +115,7 @@ def protect_range_handler(
         )
         logger.info("Protected range %s", range_name)
         mode = "warning only" if warning_only else "locked"
-        return (
-            f"Protected {range_name} ({mode}, ID: {protected_id})."
-        )
+        return f"Protected {range_name} ({mode}, ID: {protected_id})."
     except Exception as e:
         return f"Error protecting range: {str(e)}"
 
@@ -168,10 +142,7 @@ def set_borders_handler(
         if not chosen:
             return "Error: sides must contain " + ", ".join(SIDES)
 
-        service = _sheets(config)
-        sheet = _resolve_sheet(
-            _properties(service, spreadsheet_id), sheet_name, range_name
-        )
+        sheet = _resolve_sheet(_properties(config, logger, spreadsheet_id), sheet_name, range_name)
         grid = _grid_range(sheet["sheetId"], parse_a1_range(range_name))
         border: Dict[str, Any] = {"style": border_style}
         if border_style != "NONE":
@@ -181,10 +152,12 @@ def set_borders_handler(
         for side in chosen:
             request[side] = border
 
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id,
-            body={"requests": [{"updateBorders": request}]},
-        ).execute()
+        batch_update_spreadsheet(
+            config,
+            logger,
+            spreadsheet_id,
+            [{"updateBorders": request}],
+        )
         return f"Borders applied to {range_name}: {border_style} on {', '.join(chosen)}."
     except Exception as e:
         return f"Error applying borders: {str(e)}"

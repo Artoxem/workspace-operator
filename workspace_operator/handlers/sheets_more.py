@@ -4,25 +4,13 @@ import logging
 from typing import Any, Dict, Optional
 
 from ..config import Config
-from ..google_clients import api_client
 from .formatting import _grid_range, _resolve_sheet, _sheet_lookup, parse_a1_range
+from .sheets import batch_update_spreadsheet, get_spreadsheet_content
 from .sheets_structure import _dimension_request
 
 
-def _sheets(config: Config):
-    return api_client(config, 'sheets', 'v4')
-
-
-def _properties(service, spreadsheet_id: str):
-    meta = (
-        service.spreadsheets()
-        .get(
-            spreadsheetId=spreadsheet_id,
-            fields="sheets(properties(sheetId,title,gridProperties))",
-        )
-        .execute()
-    )
-    return _sheet_lookup(meta)
+def _properties(config: Config, logger: logging.Logger, spreadsheet_id: str):
+    return _sheet_lookup(get_spreadsheet_content(config, logger, spreadsheet_id))
 
 
 def insert_columns_handler(
@@ -41,21 +29,11 @@ def insert_columns_handler(
         if start_column < 1:
             return "Error: start_column is 1-based and must be at least 1."
 
-        service = _sheets(config)
-        sheet = _resolve_sheet(
-            _properties(service, spreadsheet_id), sheet_name, None
-        )
+        sheet = _resolve_sheet(_properties(config, logger, spreadsheet_id), sheet_name, None)
         start = start_column - 1
-        request = _dimension_request(
-            sheet["sheetId"], "COLUMNS", start, start + count, insert=True
-        )
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id, body={"requests": [request]}
-        ).execute()
-        return (
-            f"Inserted {count} column(s) into '{sheet.get('title')}' "
-            f"before column {start_column}."
-        )
+        request = _dimension_request(sheet["sheetId"], "COLUMNS", start, start + count, insert=True)
+        batch_update_spreadsheet(config, logger, spreadsheet_id, [request])
+        return f"Inserted {count} column(s) into '{sheet.get('title')}' before column {start_column}."
     except Exception as e:
         return f"Error inserting columns: {str(e)}"
 
@@ -77,10 +55,7 @@ def delete_columns_handler(
         if start_column < 1:
             return "Error: start_column is 1-based and must be at least 1."
 
-        service = _sheets(config)
-        sheet = _resolve_sheet(
-            _properties(service, spreadsheet_id), sheet_name, None
-        )
+        sheet = _resolve_sheet(_properties(config, logger, spreadsheet_id), sheet_name, None)
         if not confirm:
             return (
                 "CONFIRMATION REQUIRED\n\n"
@@ -91,12 +66,8 @@ def delete_columns_handler(
             )
 
         start = start_column - 1
-        request = _dimension_request(
-            sheet["sheetId"], "COLUMNS", start, start + count, insert=False
-        )
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id, body={"requests": [request]}
-        ).execute()
+        request = _dimension_request(sheet["sheetId"], "COLUMNS", start, start + count, insert=False)
+        batch_update_spreadsheet(config, logger, spreadsheet_id, [request])
         return f"Deleted {count} column(s) from '{sheet.get('title')}'."
     except Exception as e:
         return f"Error deleting columns: {str(e)}"
@@ -118,10 +89,7 @@ def sort_range_handler(
         if column < 1:
             return "Error: column is 1-based and must be at least 1."
 
-        service = _sheets(config)
-        sheet = _resolve_sheet(
-            _properties(service, spreadsheet_id), sheet_name, range_name
-        )
+        sheet = _resolve_sheet(_properties(config, logger, spreadsheet_id), sheet_name, range_name)
         grid = _grid_range(sheet["sheetId"], parse_a1_range(range_name))
         start_col = grid.get("startColumnIndex", 0)
         end_col = grid.get("endColumnIndex")
@@ -142,13 +110,8 @@ def sort_range_handler(
                 ],
             }
         }
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id, body={"requests": [request]}
-        ).execute()
+        batch_update_spreadsheet(config, logger, spreadsheet_id, [request])
         logger.info("Sorted %s by column %s", range_name, column)
-        return (
-            f"Sorted {range_name} by column {column} "
-            f"({'ascending' if ascending else 'descending'})."
-        )
+        return f"Sorted {range_name} by column {column} ({'ascending' if ascending else 'descending'})."
     except Exception as e:
         return f"Error sorting range: {str(e)}"

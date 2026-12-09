@@ -4,7 +4,6 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
 from .formatting import (
     _grid_range,
     _resolve_sheet,
@@ -12,6 +11,7 @@ from .formatting import (
     hex_to_color,
     parse_a1_range,
 )
+from .sheets import batch_update_spreadsheet, get_spreadsheet_content
 
 TEXT_CONDITIONS = {
     "TEXT_CONTAINS",
@@ -58,25 +58,11 @@ CHART_TYPES = {
 }
 
 
-def _sheets(config: Config):
-    return api_client(config, 'sheets', 'v4')
+def _meta(config: Config, logger: logging.Logger, spreadsheet_id: str) -> List[Dict[str, Any]]:
+    return _sheet_lookup(get_spreadsheet_content(config, logger, spreadsheet_id))
 
 
-def _meta(service, spreadsheet_id: str) -> List[Dict[str, Any]]:
-    meta = (
-        service.spreadsheets()
-        .get(
-            spreadsheetId=spreadsheet_id,
-            fields="sheets(properties(sheetId,title,gridProperties))",
-        )
-        .execute()
-    )
-    return _sheet_lookup(meta)
-
-
-def _condition(
-    condition: str, value: Optional[str], value2: Optional[str]
-) -> Dict[str, Any]:
+def _condition(condition: str, value: Optional[str], value2: Optional[str]) -> Dict[str, Any]:
     kind = ALIASES.get(condition.upper(), condition.upper())
     if kind in TEXT_CONDITIONS:
         if value is None:
@@ -127,8 +113,7 @@ def conditional_format_handler(
         if not spreadsheet_id or not range_name:
             return "Error: spreadsheet_id and range_name are required."
 
-        service = _sheets(config)
-        properties = _meta(service, spreadsheet_id)
+        properties = _meta(config, logger, spreadsheet_id)
         sheet = _resolve_sheet(properties, sheet_name, range_name)
         sheet_id = sheet["sheetId"]
 
@@ -148,10 +133,12 @@ def conditional_format_handler(
                 "format": rule_format,
             },
         }
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id,
-            body={"requests": [{"addConditionalFormatRule": {"rule": rule}}]},
-        ).execute()
+        batch_update_spreadsheet(
+            config,
+            logger,
+            spreadsheet_id,
+            [{"addConditionalFormatRule": {"rule": rule}}],
+        )
 
         logger.info("Conditional format %s on %s", condition, range_name)
         return (
@@ -195,8 +182,7 @@ def add_chart_handler(
         if kind not in CHART_TYPES:
             return "Error: chart_type must be one of " + ", ".join(sorted(CHART_TYPES))
 
-        service = _sheets(config)
-        properties = _meta(service, spreadsheet_id)
+        properties = _meta(config, logger, spreadsheet_id)
         sheet = _resolve_sheet(properties, sheet_name, range_name)
         sheet_id = sheet["sheetId"]
 
@@ -260,12 +246,8 @@ def add_chart_handler(
                 }
             }
         }
-        result = service.spreadsheets().batchUpdate(
-            spreadsheetId=spreadsheet_id, body={"requests": [request]}
-        ).execute()
-        chart_id = (
-            (result.get("replies") or [{}])[0].get("addChart", {}).get("chartId")
-        )
+        result = batch_update_spreadsheet(config, logger, spreadsheet_id, [request])
+        chart_id = (result.get("replies") or [{}])[0].get("addChart", {}).get("chartId")
         logger.info("Added %s chart to %s", kind, spreadsheet_id)
         suffix = f" (ID: {chart_id})" if chart_id is not None else ""
         return f"Chart added: {kind}{suffix} on {range_name}\nTitle: {title}"
