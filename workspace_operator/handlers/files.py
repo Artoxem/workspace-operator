@@ -12,6 +12,7 @@ Paths are always expanded and reported as absolute; nothing is overwritten
 unless the caller explicitly asks for it.
 """
 
+import base64
 import hashlib
 import logging
 import mimetypes
@@ -25,7 +26,7 @@ from typing import Callable, Optional
 from googleapiclient.http import MediaIoBaseUpload
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 from ..secure_files import is_protected
 
 MAX_TRANSFER_BYTES = 100 * 1024 * 1024
@@ -62,13 +63,29 @@ EXPORT_MIME = {
 
 EXPORT_FORMATS_BY_TYPE = {
     "application/vnd.google-apps.document": {
-        "pdf", "docx", "odt", "txt", "md", "html", "rtf", "epub", "zip",
+        "pdf",
+        "docx",
+        "odt",
+        "txt",
+        "md",
+        "html",
+        "rtf",
+        "epub",
+        "zip",
     },
     "application/vnd.google-apps.spreadsheet": {
-        "pdf", "xlsx", "ods", "csv", "tsv", "zip",
+        "pdf",
+        "xlsx",
+        "ods",
+        "csv",
+        "tsv",
+        "zip",
     },
     "application/vnd.google-apps.drawing": {
-        "pdf", "png", "jpeg", "svg",
+        "pdf",
+        "png",
+        "jpeg",
+        "svg",
     },
     "application/vnd.google-apps.script": {"json"},
 }
@@ -87,9 +104,7 @@ def default_download_dir() -> Path:
 
 _INVALID_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED_WINDOWS_NAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)}
+    {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 )
 
 
@@ -119,11 +134,7 @@ def resolve_target(save_to: Optional[str], filename: str) -> Path:
         return default_download_dir() / leaf
 
     candidate = expand_path(save_to)
-    looks_like_dir = (
-        candidate.is_dir()
-        or str(save_to).endswith(("/", "\\"))
-        or candidate.suffix == ""
-    )
+    looks_like_dir = candidate.is_dir() or str(save_to).endswith(("/", "\\")) or candidate.suffix == ""
     if not looks_like_dir:
         return candidate
     target = candidate / leaf
@@ -161,10 +172,7 @@ def ensure_parent(path: Path) -> None:
 
 
 def conflict_message(path: Path) -> str:
-    return (
-        f"Error: {path} already exists. Pass overwrite=true to replace it, "
-        "or choose another save_to path."
-    )
+    return f"Error: {path} already exists. Pass overwrite=true to replace it, or choose another save_to path."
 
 
 def _human_size(size: int) -> str:
@@ -202,8 +210,7 @@ def _upload_fingerprint(
             raise ValueError(changed)
         if size > MAX_TRANSFER_BYTES:
             raise ValueError(
-                f"{source.name} is {_human_size(size)}; "
-                f"the limit for this tool is {_human_size(MAX_TRANSFER_BYTES)}."
+                f"{source.name} is {_human_size(size)}; the limit for this tool is {_human_size(MAX_TRANSFER_BYTES)}."
             )
 
     before = source.stat()
@@ -271,6 +278,30 @@ def _upload_destination(files, folder_id: str, *, allow_shared: bool) -> dict:
     return destination
 
 
+def _mcp_upload_destination(config: Config, folder_id: str, *, allow_shared: bool) -> dict:
+    meta = mcp_call(
+        config,
+        "drive",
+        "get_file_metadata",
+        {"fileId": folder_id, "excludeContentSnippets": True},
+    )
+    if meta.get("mimeType") != _DRIVE_FOLDER_MIME or meta.get("trashed"):
+        raise ValueError(f"Drive destination must be a non-trashed folder: {folder_id}")
+    shared_drive_id = meta.get("sharedDriveId")
+    if shared_drive_id and not allow_shared:
+        raise ValueError("Shared drive uploads require bulk_allow_shared_drives to be enabled")
+    can_add = meta.get("canAddChildren")
+    if can_add is False or (shared_drive_id and can_add is not True):
+        raise ValueError(f"you do not have permission to upload to Drive folder: {folder_id}")
+    destination = {
+        "id": meta.get("id") or folder_id,
+        "name": meta.get("title") or meta.get("name") or folder_id,
+    }
+    if shared_drive_id:
+        destination["drive_id"] = shared_drive_id
+    return destination
+
+
 def prepare_drive_upload(
     config: Config,
     local_path: str,
@@ -291,30 +322,44 @@ def prepare_drive_upload(
             conversion_mime = convert_to
         if conversion_mime is None:
             raise ValueError(
-                f"unsupported convert_to '{convert_to}'. "
-                f"Valid values: {', '.join(sorted(CONVERT_TARGETS))}."
+                f"unsupported convert_to '{convert_to}'. Valid values: {', '.join(sorted(CONVERT_TARGETS))}."
             )
     media_mime = mime_type or mimetypes.guess_type(str(requested))[0] or "application/octet-stream"
     try:
         size, digest = _upload_fingerprint(source, config)
     except OSError as exc:
         raise ValueError(f"could not read local file: {source}: {exc}") from exc
-    files = api_client(config, "drive", "v3").files()
-    destination = _upload_destination(
-        files, (parent_id or "").strip() or "root", allow_shared=bool(getattr(config, "bulk_allow_shared_drives", False)),
-    )
+    destination_id = (parent_id or "").strip() or "root"
+    allow_shared = bool(getattr(config, "bulk_allow_shared_drives", False))
+    if getattr(config, "google_backend", "rest") == "mcp":
+        if conversion_mime:
+            raise ValueError(
+                "Drive conversion to Google Docs/Sheets is not yet available "
+                "through Google MCP; upload without convert_to or use the internal "
+                "legacy backend."
+            )
+        destination = _mcp_upload_destination(config, destination_id, allow_shared=allow_shared)
+    else:
+        files = api_client(config, "drive", "v3").files()
+        destination = _upload_destination(
+            files,
+            destination_id,
+            allow_shared=allow_shared,
+        )
     return {
         "operation": "upload",
         "destination": destination,
-        "items": [{
-            "id": str(source),
-            "name": name or requested.name,
-            "sources": [{"id": str(source), "name": source.name}],
-            "size_bytes": size,
-            "sha256": digest,
-            "mime_type": media_mime,
-            "conversion_mime_type": conversion_mime,
-        }],
+        "items": [
+            {
+                "id": str(source),
+                "name": name or requested.name,
+                "sources": [{"id": str(source), "name": source.name}],
+                "size_bytes": size,
+                "sha256": digest,
+                "mime_type": media_mime,
+                "conversion_mime_type": conversion_mime,
+            }
+        ],
     }
 
 
@@ -337,33 +382,65 @@ def execute_prepared_drive_upload(config: Config, logger: logging.Logger, prepar
         # snapshot avoids a second-open race even if the file changes after hashing.
         with tempfile.SpooledTemporaryFile(max_size=_RESUMABLE_UPLOAD_ABOVE_BYTES) as snapshot:
             size, digest = _upload_fingerprint(
-                source, config, write_snapshot=snapshot.write, expected_size=expected_size,
+                source,
+                config,
+                write_snapshot=snapshot.write,
+                expected_size=expected_size,
             )
             if digest != item["sha256"]:
                 raise ValueError(f"local file changed: {source}. Request a new upload approval.")
 
-            files = api_client(config, "drive", "v3").files()
-            if _upload_destination(files, destination["id"], allow_shared=allow_shared) != destination:
-                raise ValueError("Drive destination changed. Request a new upload approval.")
-            metadata = {"name": item["name"], "parents": [destination["id"]]}
-            if item["conversion_mime_type"]:
-                metadata["mimeType"] = item["conversion_mime_type"]
-            media = MediaIoBaseUpload(
-                snapshot, item["mime_type"], chunksize=_RESUMABLE_UPLOAD_ABOVE_BYTES,
-                resumable=size > _RESUMABLE_UPLOAD_ABOVE_BYTES,
-            )
-            created = files.create(
-                body=metadata,
-                media_body=media,
-                fields="id,name,mimeType,size,webViewLink",
-                supportsAllDrives=allow_shared,
-            ).execute()
+            if getattr(config, "google_backend", "rest") == "mcp":
+                if _mcp_upload_destination(config, destination["id"], allow_shared=allow_shared) != destination:
+                    raise ValueError("Drive destination changed. Request a new upload approval.")
+                if item["conversion_mime_type"]:
+                    raise ValueError(
+                        "Drive conversion is not yet available through Google MCP; upload without convert_to."
+                    )
+                snapshot.seek(0)
+                raw = snapshot.read()
+                created = mcp_call(
+                    config,
+                    "drive",
+                    "create_file",
+                    {
+                        "title": item["name"],
+                        "parentId": destination["id"],
+                        "base64Content": base64.b64encode(raw).decode("ascii"),
+                        "contentMimeType": item["mime_type"],
+                        "disableConversionToGoogleType": True,
+                    },
+                    logger=logger,
+                )
+                created_name = created.get("title") or item["name"]
+                created_link = created.get("viewUrl", "no link")
+            else:
+                files = api_client(config, "drive", "v3").files()
+                if _upload_destination(files, destination["id"], allow_shared=allow_shared) != destination:
+                    raise ValueError("Drive destination changed. Request a new upload approval.")
+                metadata = {"name": item["name"], "parents": [destination["id"]]}
+                if item["conversion_mime_type"]:
+                    metadata["mimeType"] = item["conversion_mime_type"]
+                media = MediaIoBaseUpload(
+                    snapshot,
+                    item["mime_type"],
+                    chunksize=_RESUMABLE_UPLOAD_ABOVE_BYTES,
+                    resumable=size > _RESUMABLE_UPLOAD_ABOVE_BYTES,
+                )
+                created = files.create(
+                    body=metadata,
+                    media_body=media,
+                    fields="id,name,mimeType,size,webViewLink",
+                    supportsAllDrives=allow_shared,
+                ).execute()
+                created_name = created.get("name")
+                created_link = created.get("webViewLink", "no link")
 
         logger.info("Uploaded %s → %s", source, created.get("id"))
         return (
-            f"Uploaded {created.get('name')} (ID: {created.get('id')}) "
+            f"Uploaded {created_name} (ID: {created.get('id')}) "
             f"[{created.get('mimeType')}]\n"
-            f"Size: {_human_size(size)} · {created.get('webViewLink', 'no link')}"
+            f"Size: {_human_size(size)} · {created_link}"
         )
     except Exception as exc:
         return f"Error uploading file: {exc}"
@@ -381,31 +458,60 @@ def drive_export_handler(
         fmt = str(export_format).strip().lower().lstrip(".")
         export_mime = EXPORT_MIME.get(fmt)
         if not export_mime:
-            return (
-                f"Error: unsupported format '{export_format}'. "
-                f"Valid formats: {', '.join(sorted(EXPORT_MIME))}."
+            return f"Error: unsupported format '{export_format}'. Valid formats: {', '.join(sorted(EXPORT_MIME))}."
+
+        if config.google_backend == "mcp":
+            meta = mcp_call(
+                config,
+                "drive",
+                "get_file_metadata",
+                {"fileId": file_id, "excludeContentSnippets": True},
+                logger=logger,
             )
+            native = meta.get("mimeType", "")
+            if not native.startswith("application/vnd.google-apps."):
+                return (
+                    f"Error: '{meta.get('title')}' is a binary file ({native}); "
+                    "use drive_read(action='export') instead."
+                )
+            allowed = EXPORT_FORMATS_BY_TYPE.get(native)
+            if allowed and fmt not in allowed:
+                return f"Error: {native} cannot be exported as {fmt}. Valid formats: {', '.join(sorted(allowed))}."
+            downloaded = mcp_call(
+                config,
+                "drive",
+                "download_file_content",
+                {"fileId": file_id, "exportMimeType": export_mime},
+                logger=logger,
+            )
+            try:
+                data = base64.b64decode(downloaded.get("content", ""))
+            except (ValueError, TypeError) as exc:
+                return f"Error: Google MCP returned invalid file content: {exc}"
+            if len(data) > MAX_TRANSFER_BYTES:
+                return (
+                    f"Error: export would be {_human_size(len(data))}; "
+                    f"the limit for this tool is {_human_size(MAX_TRANSFER_BYTES)}."
+                )
+            stem = Path(meta.get("title") or meta.get("name") or file_id).stem
+            target = resolve_target(save_to, f"{stem}.{fmt}")
+            if target.exists() and not overwrite:
+                return conflict_message(target)
+            ensure_parent(target)
+            target.write_bytes(data)
+            logger.info("Exported %s as %s → %s", file_id, fmt, target)
+            return f"Exported '{meta.get('title') or meta.get('name')}' as {fmt} → {target} ({_human_size(len(data))})."
 
-        service = api_client(config, 'drive', 'v3')
+        service = api_client(config, "drive", "v3")
 
-        meta = (
-            service.files()
-            .get(fileId=file_id, fields="id,name,mimeType")
-            .execute()
-        )
+        meta = service.files().get(fileId=file_id, fields="id,name,mimeType").execute()
         native = meta.get("mimeType", "")
         if not native.startswith("application/vnd.google-apps."):
-            return (
-                f"Error: '{meta.get('name')}' is a binary file ({native}); "
-                "use drive_read(action='export') instead."
-            )
+            return f"Error: '{meta.get('name')}' is a binary file ({native}); use drive_read(action='export') instead."
 
         allowed = EXPORT_FORMATS_BY_TYPE.get(native)
         if allowed and fmt not in allowed:
-            return (
-                f"Error: {native} cannot be exported as {fmt}. "
-                f"Valid formats: {', '.join(sorted(allowed))}."
-            )
+            return f"Error: {native} cannot be exported as {fmt}. Valid formats: {', '.join(sorted(allowed))}."
 
         data = service.files().export(fileId=file_id, mimeType=export_mime).execute()
         if len(data) > MAX_TRANSFER_BYTES:
@@ -422,9 +528,6 @@ def drive_export_handler(
         target.write_bytes(data)
 
         logger.info("Exported %s as %s → %s", file_id, fmt, target)
-        return (
-            f"Exported '{meta.get('name')}' as {fmt} → {target} "
-            f"({_human_size(len(data))})."
-        )
+        return f"Exported '{meta.get('name')}' as {fmt} → {target} ({_human_size(len(data))})."
     except Exception as e:
         return f"Error exporting file: {str(e)}"

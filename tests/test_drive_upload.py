@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import logging
@@ -32,7 +33,9 @@ class PreparedDriveUploadTests(unittest.TestCase):
         self.drive = api.return_value.files.return_value
         self.drive.get.return_value.execute.return_value = self.folder
         self.drive.create.return_value.execute.return_value = {
-            "id": "created-id", "name": "report.txt", "mimeType": "text/plain",
+            "id": "created-id",
+            "name": "report.txt",
+            "mimeType": "text/plain",
         }
 
     def prepare(self, **kwargs):
@@ -48,15 +51,20 @@ class PreparedDriveUploadTests(unittest.TestCase):
 
         self.assertEqual(review["operation"], "upload")
         self.assertEqual(review["destination"], {"id": "actual-folder-id", "name": "My Drive"})
-        self.assertEqual(review["items"], [{
-            "id": str(self.source),
-            "name": "report.txt",
-            "sources": [{"id": str(self.source), "name": "report.txt"}],
-            "size_bytes": len(self.original),
-            "sha256": hashlib.sha256(self.original).hexdigest(),
-            "mime_type": "text/plain",
-            "conversion_mime_type": None,
-        }])
+        self.assertEqual(
+            review["items"],
+            [
+                {
+                    "id": str(self.source),
+                    "name": "report.txt",
+                    "sources": [{"id": str(self.source), "name": "report.txt"}],
+                    "size_bytes": len(self.original),
+                    "sha256": hashlib.sha256(self.original).hexdigest(),
+                    "mime_type": "text/plain",
+                    "conversion_mime_type": None,
+                }
+            ],
+        )
         self.assertEqual(self.drive.get.call_args.kwargs["fileId"], "root")
         self.assertFalse(self.drive.get.call_args.kwargs["supportsAllDrives"])
         self.drive.create.assert_not_called()
@@ -92,11 +100,14 @@ class PreparedDriveUploadTests(unittest.TestCase):
         self.assertTrue(self.drive.get.call_args.kwargs["supportsAllDrives"])
         self.assertEqual(self.drive.get.call_args.kwargs["fileId"], "actual-folder-id")
         self.assertTrue(self.drive.create.call_args.kwargs["supportsAllDrives"])
-        self.assertEqual(self.drive.create.call_args.kwargs["body"], {
-            "name": "Approved title",
-            "parents": ["actual-folder-id"],
-            "mimeType": "application/vnd.google-apps.document",
-        })
+        self.assertEqual(
+            self.drive.create.call_args.kwargs["body"],
+            {
+                "name": "Approved title",
+                "parents": ["actual-folder-id"],
+                "mimeType": "application/vnd.google-apps.document",
+            },
+        )
 
     def test_content_changes_of_the_same_size_require_new_approval(self):
         review = self.prepare()
@@ -152,6 +163,67 @@ class PreparedDriveUploadTests(unittest.TestCase):
 
             self.drive.create.side_effect = create
             self.assertIn("Uploaded report.txt", self.execute(review))
+
+
+class MCPUploadTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        self.source = self.base / "report.txt"
+        self.original = b"mcp upload body\n"
+        self.source.write_bytes(self.original)
+        self.config = SimpleNamespace(
+            google_backend="mcp",
+            upload_roots=[self.base],
+            bulk_allow_shared_drives=False,
+            token_file="",
+        )
+        self.logger = logging.getLogger(__name__)
+        self.folder = {
+            "id": "root",
+            "title": "My Drive",
+            "mimeType": "application/vnd.google-apps.folder",
+            "trashed": False,
+            "canAddChildren": True,
+        }
+
+    def test_prepare_and_execute_upload_with_mcp_without_rest(self):
+        calls = []
+
+        def fake_mcp(config, service, tool, arguments=None, logger=None):
+            calls.append((tool, arguments))
+            if tool == "get_file_metadata":
+                return dict(self.folder)
+            if tool == "create_file":
+                return {
+                    "id": "created-id",
+                    "title": "report.txt",
+                    "mimeType": "text/plain",
+                    "viewUrl": "https://drive.example/created-id",
+                }
+            raise AssertionError(tool)
+
+        with (
+            patch.object(files, "mcp_call", side_effect=fake_mcp),
+            patch.object(files, "api_client", side_effect=AssertionError("REST must not be called")),
+        ):
+            review = json.loads(json.dumps(files.prepare_drive_upload(self.config, str(self.source))))
+            result = files.execute_prepared_drive_upload(self.config, self.logger, review)
+
+        self.assertEqual(review["destination"], {"id": "root", "name": "My Drive"})
+        self.assertIn("Uploaded report.txt", result)
+        create = next(arguments for tool, arguments in calls if tool == "create_file")
+        self.assertEqual(create["title"], "report.txt")
+        self.assertEqual(create["parentId"], "root")
+        self.assertEqual(create["contentMimeType"], "text/plain")
+        self.assertTrue(create["disableConversionToGoogleType"])
+        self.assertEqual(base64.b64decode(create["base64Content"]), self.original)
+
+    def test_mcp_conversion_is_explicitly_unsupported(self):
+        with patch.object(files, "mcp_call", return_value=dict(self.folder)):
+            with self.assertRaisesRegex(ValueError, "conversion"):
+                files.prepare_drive_upload(self.config, str(self.source), convert_to="docs")
 
 
 if __name__ == "__main__":

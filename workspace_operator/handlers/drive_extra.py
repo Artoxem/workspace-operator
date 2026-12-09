@@ -7,13 +7,12 @@ from ..google_clients import api_client, mcp_call
 from ..text import clean_text, format_timestamp
 
 FILE_FIELDS = (
-    "id,name,mimeType,size,createdTime,modifiedTime,parents,webViewLink,"
-    "trashed,shared,owners(displayName,emailAddress)"
+    "id,name,mimeType,size,createdTime,modifiedTime,parents,webViewLink,trashed,shared,owners(displayName,emailAddress)"
 )
 
 
 def _drive(config: Config):
-    return api_client(config, 'drive', 'v3')
+    return api_client(config, "drive", "v3")
 
 
 def _format_mcp_metadata(meta: dict) -> str:
@@ -41,9 +40,7 @@ def _format_mcp_metadata(meta: dict) -> str:
     )
 
 
-def get_metadata_handler(
-    config: Config, logger: logging.Logger, file_id: str
-) -> str:
+def get_metadata_handler(config: Config, logger: logging.Logger, file_id: str) -> str:
     try:
         if not file_id:
             return "Error: file_id is required."
@@ -82,22 +79,26 @@ def get_metadata_handler(
         return f"Error reading file metadata: {str(e)}"
 
 
-def rename_file_handler(
-    config: Config, logger: logging.Logger, file_id: str, name: str
-) -> str:
+def rename_file_handler(config: Config, logger: logging.Logger, file_id: str, name: str) -> str:
     try:
         if not file_id or not name:
             return "Error: file_id and name are required."
+        if config.google_backend == "mcp":
+            updated = mcp_call(
+                config,
+                "drive",
+                "update_file",
+                {"fileId": file_id, "title": name},
+                logger=logger,
+            )
+            return (
+                f"Renamed to '{updated.get('title') or name}' (ID: {updated.get('id')})\n"
+                f"URL: {updated.get('viewUrl') or '—'}"
+            )
         updated = (
-            _drive(config)
-            .files()
-            .update(fileId=file_id, body={"name": name}, fields="id,name,webViewLink")
-            .execute()
+            _drive(config).files().update(fileId=file_id, body={"name": name}, fields="id,name,webViewLink").execute()
         )
-        return (
-            f"Renamed to '{updated.get('name')}' (ID: {updated.get('id')})\n"
-            f"URL: {updated.get('webViewLink')}"
-        )
+        return f"Renamed to '{updated.get('name')}' (ID: {updated.get('id')})\nURL: {updated.get('webViewLink')}"
     except Exception as e:
         return f"Error renaming file: {str(e)}"
 
@@ -112,6 +113,31 @@ def delete_file_handler(
     try:
         if not file_id:
             return "Error: file_id is required."
+        if config.google_backend == "mcp":
+            meta = mcp_call(
+                config,
+                "drive",
+                "get_file_metadata",
+                {"fileId": file_id, "excludeContentSnippets": True},
+                logger=logger,
+            )
+            name = meta.get("title") or meta.get("name") or file_id
+            if not confirm:
+                return (
+                    "CONFIRMATION REQUIRED\n\n"
+                    f"Move to trash: {name} ({meta.get('mimeType')})\n"
+                    f"ID: {file_id}\n\n"
+                    "The file stays recoverable for 30 days.\n"
+                    "Call again with confirm=true to proceed."
+                )
+            mcp_call(config, "drive", "trash_file", {"fileId": file_id}, logger=logger)
+            logger.info("Trashed file %s (%s)", name, file_id)
+            return (
+                f"Moved to trash: {name}\n"
+                "Google Drive MCP has no restore tool; use the Drive trash UI "
+                "if the file must be restored."
+            )
+
         drive = _drive(config)
         meta = drive.files().get(fileId=file_id, fields="id,name,mimeType").execute()
 
@@ -134,22 +160,23 @@ def delete_file_handler(
         return f"Error deleting file: {str(e)}"
 
 
-def restore_file_handler(
-    config: Config, logger: logging.Logger, file_id: str
-) -> str:
+def restore_file_handler(config: Config, logger: logging.Logger, file_id: str) -> str:
     try:
         if not file_id:
             return "Error: file_id is required."
+        if config.google_backend == "mcp":
+            return (
+                "Error: Google Drive MCP provides no restore tool. "
+                "Restore the file in Google Drive, or use google_backend=rest "
+                "only for an eligible internal legacy deployment."
+            )
         updated = (
             _drive(config)
             .files()
             .update(fileId=file_id, body={"trashed": False}, fields="id,name,webViewLink")
             .execute()
         )
-        return (
-            f"Restored: {updated.get('name')} (ID: {updated.get('id')})\n"
-            f"URL: {updated.get('webViewLink')}"
-        )
+        return f"Restored: {updated.get('name')} (ID: {updated.get('id')})\nURL: {updated.get('webViewLink')}"
     except Exception as e:
         return f"Error restoring file: {str(e)}"
 
@@ -164,6 +191,12 @@ def remove_permission_handler(
     try:
         if not file_id or not permission_id:
             return "Error: file_id and permission_id are required."
+        if config.google_backend == "mcp":
+            return (
+                "Error: Google Drive MCP provides no permission-delete tool. "
+                "Remove the permission in Google Drive, or use google_backend=rest "
+                "only for an eligible internal legacy deployment."
+            )
         drive = _drive(config)
         meta = drive.files().get(fileId=file_id, fields="id,name").execute()
 
@@ -180,9 +213,3 @@ def remove_permission_handler(
         return f"Permission {permission_id} removed from '{meta.get('name')}'."
     except Exception as e:
         return f"Error removing permission: {str(e)}"
-
-
-
-
-
-
