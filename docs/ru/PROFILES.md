@@ -12,10 +12,16 @@ Workspace Operator 2.0 содержит 38 консолидированных и
 | `core` (по умолчанию) | 19 | повседневное чтение/запись, обратимая корзина, bulk plan/run/status | почта и документы |
 | `read-write` | 30 | запись без destructive | автоматизация без удаления |
 | `full` | 38 | форматирование, destructive, Forms, Postmaster, Script | опытные пользователи и админы |
+| `external` | 20 | только Google MCP-совместимые tools; REST-only actions удалены; требует `google_backend: mcp` | публичные/внешние MCP-развёртывания |
 
 `core` не включает `docs_edit`, `sheets_format`, `sheets_structure`,
 `sheets_delete`, `sheets_data`, `gmail_settings`, `calendar_delete`,
 `drive_permissions`, Forms, Postmaster и Apps Script. Для них нужен `full`.
+
+`external` — публичный MCP-профиль: он скрывает Forms, Apps Script,
+Postmaster, bulk, `drive_permissions`, `gmail_delete` и убирает REST-only actions из
+`gmail_read`, `drive_write` и `calendar_write`. Сервер не запустится с этим профилем
+на `google_backend: rest`.
 
 ## Кому какой профиль
 
@@ -39,6 +45,7 @@ Workspace Operator 2.0 содержит 38 консолидированных и
 | `/mcp/read` | `read-only` |
 | `/mcp/read-write` | `read-write` |
 | `/mcp/full` | `full` |
+| `/mcp/external` | `external` (только при `google_backend: mcp`) |
 
 Клиент подключается к нужному URL; список инструментов стабилен для соединения.
 Все эндпоинты используют один bearer-токен и один аудит-лог.

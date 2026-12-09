@@ -273,6 +273,7 @@ tool_profile: "core"            # core | full | read-write | read-only
 | `full` | 38 | форматирование, destructive, Forms, Postmaster, Script |
 | `read-write` | 30 | автоматизация без destructive |
 | `read-only` | 17 | разведка, демо, общие машины, недоверенные агенты |
+| `external` | 20 | публичная MCP-поверхность; REST-only tools/actions скрыты; требует `google_backend: mcp` |
 
 ```yaml
 tool_profile: "core"
@@ -288,6 +289,11 @@ denied_tools: ["gmail_write", "drive_write"]
 
 Профиль — второй фильтр. На старте сервер также скрывает инструменты без
 нужного Google OAuth-скоупа; см. [Скоупы и инструменты](docs/ru/PROFILES.md#скоупы-и-инструменты).
+
+`external` — профиль для публичного MCP-развёртывания. Он скрывает Forms, Apps Script,
+Postmaster, bulk, `drive_permissions` и `gmail_delete`, а также REST-only actions из
+`gmail_read`, `drive_write` и `calendar_write`. С `google_backend: rest` сервер с этим
+профилем не запускается.
 
 См. [выбор профиля](docs/ru/PROFILES.md) и [переход на 2.0](docs/ru/MIGRATION_2.0.md).
 
@@ -345,8 +351,9 @@ python -m workspace_operator serve --http --port 8765
 ```
 
 Профили доступны как стабильные пути: `/mcp` (профиль из конфига, обычно
-`core`), `/mcp/read`, `/mcp/read-write` и `/mcp/full`. Подключайте клиента к
-нужной поверхности; список стабилен для соединения.
+`core`), `/mcp/read`, `/mcp/read-write`, `/mcp/full` и — при
+`google_backend: mcp` — `/mcp/external`. Подключайте клиента к нужной
+поверхности; список стабилен для соединения.
 
 * по умолчанию слушает `127.0.0.1` — из сети недоступен;
 * каждый запрос требует `Authorization: Bearer <mcp_auth_token>`; дополнительные

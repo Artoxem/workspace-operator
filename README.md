@@ -191,7 +191,7 @@ client_secrets_file: "/home/you/.google/oauth.keys.json"
 token_file: "/home/you/.google/token.json"
 backup_dir: "/home/you/.google/backups"
 # mcp_auth_token: prefer the MCP_AUTH_TOKEN environment variable (see below)
-tool_profile: "core"            # core | full | read-write | read-only
+tool_profile: "core"            # core | full | read-write | read-only | external
 ```
 
 The server looks for a config file itself: `./config.yaml` (or `.yml` / `.json`),
@@ -277,6 +277,7 @@ callable. It complements OAuth scopes (what Google allows) and client permission
 | `full` | 38 | formatting, destructive edits, Forms, Postmaster, Script |
 | `read-write` | 30 | automation without destructive actions |
 | `read-only` | 17 | exploration, demos, shared machines, untrusted agents |
+| `external` | 20 | public MCP surface; REST-only tools/actions hidden; requires `google_backend: mcp` |
 
 ```yaml
 tool_profile: "core"
@@ -349,7 +350,8 @@ python -m workspace_operator serve --http --port 8765
 ```
 
 Profiles are exposed as stable paths: `/mcp` (config profile, default `core`),
-`/mcp/read`, `/mcp/read-write` and `/mcp/full`. Connect each client to the
+`/mcp/read`, `/mcp/read-write`, `/mcp/full` and, with `google_backend: mcp`,
+`/mcp/external`. Connect each client to the
 surface it needs; the list stays stable for that connection.
 
 * binds `127.0.0.1` by default — not reachable from the network;

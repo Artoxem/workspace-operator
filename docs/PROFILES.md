@@ -11,11 +11,17 @@ shows 19; choose a narrower or wider surface for each client.
 | `core` (default) | 19 | everyday reads/writes, recoverable Trash, bulk plan/run/status | inbox and document work |
 | `read-write` | 30 | writes without destructive actions | automation that must not delete or overwrite |
 | `full` | 38 | formatting, destructive edits, Forms, Postmaster, Script | power users and admins |
+| `external` | 20 | Google MCP-compatible tools only; REST-only actions and tools removed; requires `google_backend: mcp` | public/external MCP deployments |
 
 `core` excludes `docs_edit`, `sheets_format`, `sheets_structure`,
 `sheets_delete`, `sheets_data`, `gmail_settings`, `calendar_delete`,
 `drive_permissions`, Forms, Postmaster and Apps Script. Switch to `full` when
 you need those actions.
+
+`external` is the public MCP surface: it hides Forms, Apps Script, Postmaster,
+bulk, `drive_permissions` and `gmail_delete`, and removes REST-only actions from
+`gmail_read`, `drive_write` and `calendar_write`. The server refuses to start with
+this profile on `google_backend: rest`.
 
 ## Choose by user
 
@@ -39,6 +45,7 @@ When the server runs over HTTP, each profile has a stable endpoint:
 | `/mcp/read` | `read-only` |
 | `/mcp/read-write` | `read-write` |
 | `/mcp/full` | `full` |
+| `/mcp/external` | `external` (only when `google_backend: mcp`) |
 
 Each client connects to the URL it needs; the tool list stays stable for that
 connection. All endpoints use the same bearer token and audit log.
