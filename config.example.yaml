@@ -18,15 +18,15 @@ mcp_auth_token: "change_me"
 log_level: "INFO"
 
 # Tool profile — which MCP tools this deployment exposes at all.
-#   full       — every tool (default, backwards compatible)
-#   read-write — everything except destructive tools (delete, clear, revoke)
-#   read-only  — only read tools (search, read, list, export)
+#   read-only — 8 MCP-safe read tools
+#   external  — 21 public MCP tools (default; requires google_backend: mcp)
+#   internal  — all 38 tools, including legacy REST-only actions
 # Can also be set via MCP_TOOL_PROFILE.
-tool_profile: "core"
-# Pilot: "mcp" routes calendar list_calendars, Gmail list_labels and Drive
-# search through Google's managed /mcp/v1. Other operations stay on REST.
-# Errors never switch backends implicitly. Env override: MCP_GOOGLE_BACKEND.
-google_backend: "rest"  # rest | mcp
+tool_profile: "external"
+# Backend: "mcp" for the public Google Workspace MCP path, "rest" only for an
+# eligible internal legacy deployment. Errors never switch backends implicitly.
+# Env override: MCP_GOOGLE_BACKEND.
+google_backend: "mcp"  # mcp for external/read-only; rest only for internal
 # approval_dir: "~/.google/approvals"   # optional; this is the default (human approval queue)
 approval_ttl: 900
 approval_url: "http://127.0.0.1:8765"  # browser page base; the published port in Docker

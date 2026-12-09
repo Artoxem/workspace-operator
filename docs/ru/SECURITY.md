@@ -33,10 +33,9 @@
 
 | Профиль | Инструментов | Для чего |
 |---|---:|---|
-| `core` | 19 | ежедневное чтение/запись без форматирования и destructive |
-| `full` | 38 | форматирование, destructive, Forms, Postmaster, Script |
-| `read-write` | 30 | автоматизация без destructive |
-| `read-only` | 17 | разведка, демо, общие машины, недоверенные агенты |
+| `read-only` | 8 | только MCP-safe чтение: разведка, демо, общие машины |
+| `external` | 21 | публичная MCP-поверхность по умолчанию; REST-only скрыты; требует `google_backend: mcp` |
+| `internal` | 38 | полный legacy: Forms, Postmaster, Script, bulk, REST-actions |
 
 ```yaml
 tool_profile: "read-only"
@@ -52,7 +51,7 @@ denied_tools: ["gmail_write", "drive_write"]
 |---|---|---|
 | `MCP_CONFIG_FILE` | — | путь к `config.yaml` / `config.json`; перекрывает поиск (`./config.yaml`, затем `<каталог конфигурации ОС>/workspace-operator/config.yaml`) и обязан существовать |
 | `MCP_AUTH_TOKEN` | `mcp_auth_token` | обязателен до первого вызова инструмента |
-| `MCP_TOOL_PROFILE` | `tool_profile` | `core` / `full` / `read-write` / `read-only` |
+| `MCP_TOOL_PROFILE` | `tool_profile` | `read-only` / `external` / `internal` |
 | `MCP_APPROVAL_DIR` | `approval_dir` | очередь одобрений человеком; по умолчанию `~/.google/approvals` (в Docker с правом записи) |
 | `MCP_APPROVAL_TTL` | `approval_ttl` | время жизни одобрения в секундах |
 | `MCP_APPROVAL_BROWSER_WAIT` | `approval_browser_wait` | сколько секунд destructive-вызов ждёт решения в браузере (`0` — выключено, максимум 45) |
@@ -285,7 +284,7 @@ scopes:
 ## Выполнение кода и локальные файлы (v1.2)
 
 - `script_run` выполняет произвольный код Apps Script с правами OAuth-токена.
-  Помечен `destructiveHint`, поэтому профиль `read-write` его скрывает; `full` — открывает.
+  Помечен `destructiveHint` и входит только в `internal`; `external` и `read-only` его скрывают.
 - `drive_read(action="export")` пишет на диск машины, где запущен сервер: `save_to`
   используется буквально, абсолютный путь возвращается в ответе. Без `overwrite=true`
   существующий файл не перезаписывается.

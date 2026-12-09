@@ -5,7 +5,7 @@
 **Deep automation for Google Workspace through the Model Context Protocol**
 
 Drive · Docs · Sheets · Gmail · Calendar · Tasks · Forms · Apps Script — one local
-MCP server with **38 consolidated tools** (19 in the default `core` profile),
+MCP server with **38 consolidated tools** (21 in the default `external` MCP profile),
 staged writes and server-side tool profiles.
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
@@ -59,7 +59,7 @@ takes identifiers and ranges, and all examples use synthetic data.
 | Local files | — | **upload, export to pdf/docx/xlsx/csv** |
 | Sheets formatting | — | **bold, colours, number formats, widths, freeze** |
 | Gmail threads | single messages | **threads, attachments, in-thread replies** |
-| Server-side tool profiles | IAM / admin allow-list | **read-only / core / read-write / full + allow-deny** |
+| Server-side tool profiles | IAM / admin allow-list | **read-only / external / internal + allow-deny** |
 
 Official servers are the right default for "ask my mail a question". Workspace
 Operator is for "change the workspace and be able to roll it back".
@@ -191,7 +191,8 @@ client_secrets_file: "/home/you/.google/oauth.keys.json"
 token_file: "/home/you/.google/token.json"
 backup_dir: "/home/you/.google/backups"
 # mcp_auth_token: prefer the MCP_AUTH_TOKEN environment variable (see below)
-tool_profile: "core"            # core | full | read-write | read-only | external
+tool_profile: "external"        # read-only | external | internal
+google_backend: "mcp"           # mcp for external/read-only; rest only for internal
 ```
 
 The server looks for a config file itself: `./config.yaml` (or `.yml` / `.json`),
@@ -273,21 +274,23 @@ callable. It complements OAuth scopes (what Google allows) and client permission
 
 | Profile | Tools | Use it for |
 |---|---:|---|
-| `core` | 19 | everyday read/write, no formatting or destructive edits |
-| `full` | 38 | formatting, destructive edits, Forms, Postmaster, Script |
-| `read-write` | 30 | automation without destructive actions |
-| `read-only` | 17 | exploration, demos, shared machines, untrusted agents |
-| `external` | 21 | public MCP surface; REST-only tools/actions hidden; requires `google_backend: mcp` |
+| `read-only` | 8 | MCP-safe reads only: exploration, demos, untrusted agents |
+| `external` | 21 | default public MCP surface; REST-only tools/actions hidden; requires `google_backend: mcp` |
+| `internal` | 38 | full legacy surface: Forms, Postmaster, Script, bulk, REST actions |
+
+`external` is the default for a new installation with `google_backend: mcp`.
+`read-only` and `external` refuse to start on `rest`. `internal` is the only
+profile that may use `rest`; `full` is accepted as a temporary alias for it.
 
 ```yaml
-tool_profile: "core"
+tool_profile: "external"
 # Optional, applied on top. Deny wins over allow.
 allowed_tools: ["workspace_search", "sheets_read", "read_doc", "gmail_read"]
 denied_tools: ["gmail_write", "drive_write"]
 ```
 
 Environment overrides: `MCP_TOOL_PROFILE`, `MCP_ALLOWED_TOOLS`, `MCP_DENIED_TOOLS`.
-`workspace-operator serve --profile full` picks a profile for one run and wins over
+`workspace-operator serve --profile internal` picks a profile for one run and wins over
 both the config file and `MCP_TOOL_PROFILE`. A blocked call returns a clear
 explanation instead of failing silently.
 
@@ -361,9 +364,8 @@ See [Reviewing Drive moves, uploads and deletions](docs/APPROVALS.md#reviewing-d
 python -m workspace_operator serve --http --port 8765
 ```
 
-Profiles are exposed as stable paths: `/mcp` (config profile, default `core`),
-`/mcp/read`, `/mcp/read-write`, `/mcp/full` and, with `google_backend: mcp`,
-`/mcp/external`. Connect each client to the
+Profiles are exposed as stable paths: `/mcp` (config profile, default `external`),
+`/mcp/read` and `/mcp/external` when `google_backend: mcp`. Connect each client to the
 surface it needs; the list stays stable for that connection.
 
 * binds `127.0.0.1` by default — not reachable from the network;
@@ -408,8 +410,8 @@ loopback only. With a plain `docker run`, append
 `--http --host 0.0.0.0 --allow-network --insecure` to the command **and** keep the
 `-p 127.0.0.1:8765:8765` mapping (otherwise the container is exposed without TLS).
 Uploads inside the container are limited to `/home/app/data/upload`. The shipped
-`config.docker.yaml` keeps the conservative `core` profile (20 tools); put
-`MCP_TOOL_PROFILE=full` (or `read-write`, `read-only`) in `.env` to change the exposed
+`config.docker.yaml` defaults to `external` + `google_backend: mcp`; put
+`MCP_TOOL_PROFILE=internal` in `.env` only for your own legacy deployment.
 surface without editing the tracked config — Compose passes the variable through.
 
 **docker run — Linux/macOS**
@@ -461,7 +463,7 @@ Something not working? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Tool catalog
 
-38 consolidated tools. The default `core` profile exposes 19; `full` adds formatting, destructive edits, Forms, Postmaster and Script actions.
+38 consolidated tools. The default `external` profile exposes 21 MCP-compatible tools; `internal` adds Forms, Postmaster, Script, bulk and REST-only actions.
 
 Call a consolidated tool with an `action`, for example `drive_read(action="metadata", file_id=...)` or `sheets_write(action="append", spreadsheet_id=..., range=..., values=...)`.
 
@@ -510,7 +512,7 @@ Call a consolidated tool with an `action`, for example `drive_read(action="metad
 
 With `google_backend: mcp`, Drive create/copy/rename/share/trash/upload/export use Google Workspace MCP. A few operations have no matching Google MCP tool and are intentionally unavailable in this backend: restoring a file from Trash, deleting or revoking a Drive permission, and converting an upload to Google Docs/Sheets. The tool returns an explicit error; use the Drive UI or an eligible internal REST deployment instead. MCP uploads are sent as base64 and capped at 20 MiB per file.
 
-Docs creation/append/replace/format/image/table writes and Tasks create/complete also use Google MCP in this backend. Sheets write operations (create spreadsheet, add sheet, values, formatting, structure, charts, pivots and validation) use Google MCP in this backend. Still missing from the MCP path: Calendar event moves, Gmail draft deletion, Gmail reply-all drafts, Gmail profile/list/search/attachment reads, and all Forms, Apps Script, Postmaster and bulk operations. Those remain on the explicit internal backend for now; they are not part of a compliant external MCP surface yet.
+Docs creation/append/replace/format/image/table writes and Tasks create/complete also use Google MCP in this backend. Sheets write operations and Gmail profile/list/search, reply-all drafts and drafts/send/reply/labels/filters use Google MCP too. Still unsupported in the public MCP surface: Calendar event moves, Gmail draft deletion, Gmail attachment download, Forms, Apps Script, Postmaster and bulk operations. They are available only in the explicit `internal` deployment.
 
 ### Resources
 
@@ -548,7 +550,7 @@ Docs creation/append/replace/format/image/table writes and Tasks create/complete
 | Staged Apps Script | `script_write.prepare` → `script_write.execute` (backup first) |
 | Scope routing | tools whose Google scope is missing are hidden at startup |
 | Tool annotations | every tool carries `readOnlyHint` / `destructiveHint` |
-| Profiles | `core` (default), `full`, `read-write`, `read-only` + allow/deny lists |
+| Profiles | `external` (default), `read-only`, `internal` + allow/deny lists |
 
 > ⚠️ An agent can reach everything your OAuth token can. Use read-only scopes and the
 > `read-only` profile for sensitive accounts — [docs/SECURITY.md](docs/SECURITY.md).
@@ -570,7 +572,7 @@ workspace_operator/
 ├─ prompts.py                prompt messages built from live Gmail/Calendar/Drive/Sheets data
 ├─ resources.py              read-only resources (Drive, Gmail, Calendar, Sheets, Docs)
 ├─ dispatch.py               routing table: handler name → function + argument mapping
-├─ profiles.py               core / full / read-write / read-only
+├─ profiles.py               read-only / external / internal
 ├─ config.py                 config file + environment overrides
 ├─ auth.py                   OAuth 2.0 credentials; token refresh under a file lock
 ├─ secure_files.py           owner-only atomic writes, file lock, protected paths
@@ -646,7 +648,7 @@ Docker publish workflows depend on it. Live Google calls are not part of CI; use
 | [SECURITY.md](docs/SECURITY.md) | Scopes, profiles, safety model |
 | [IDE_SETUP.md](docs/IDE_SETUP.md) | Antigravity, Cursor, Windsurf, VS Code |
 | [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Symptom → cause → fix, including Docker |
-| [PROFILES.md](docs/PROFILES.md) | Choosing core/full/read-only |
+| [PROFILES.md](docs/PROFILES.md) | Choosing read-only/external/internal |
 | [MIGRATION_2.0.md](docs/MIGRATION_2.0.md) | 1.x → 2.0 mapping |
 | [APPROVALS.md](docs/APPROVALS.md) | Human approval flow for destructive calls |
 | [LEARN.md](LEARN.md) | How this server was built |
@@ -660,7 +662,7 @@ Docker publish workflows depend on it. Live Google calls are not part of CI; use
 | [SECURITY.md](docs/ru/SECURITY.md) | Скоупы, профили, модель безопасности |
 | [IDE_SETUP.md](docs/ru/IDE_SETUP.md) | Antigravity, Cursor, Windsurf, VS Code |
 | [TROUBLESHOOTING.md](docs/ru/TROUBLESHOOTING.md) | Симптом → причина → решение |
-| [PROFILES.md](docs/ru/PROFILES.md) | Выбор core/full/read-only |
+| [PROFILES.md](docs/ru/PROFILES.md) | Выбор read-only/external/internal |
 | [MIGRATION_2.0.md](docs/ru/MIGRATION_2.0.md) | Переход с 1.x на 2.0 |
 | [VERSIONS.md](docs/VERSIONS.md) | История версий и сводка релизов |
 
@@ -685,7 +687,7 @@ Knowing the edges is part of the contract:
 - [x] Calendar update/delete/respond
 - [x] `digest` and `compare_tables`
 - [x] Optional HTTP transport (Streamable HTTP, stateless, localhost-first)
-- [x] 2.0 consolidated surface, scope routing, core profile
+- [x] 2.0 consolidated surface, scope routing; 2.11 three-profile model
 
 ## Responsibility
 

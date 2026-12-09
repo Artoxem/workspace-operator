@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from . import __version__
 from .config import Config, ConfigFileError, load_config
 
-PROFILES = ("core", "full", "read-write", "read-only", "external")
+PROFILES = ("external", "internal", "read-only")
 
 
 @dataclass
@@ -32,7 +32,7 @@ class Check:
     critical: bool = True
 
 
-def tool_catalog(profile: str = "core") -> List[Dict[str, Any]]:
+def tool_catalog(profile: str = "external") -> List[Dict[str, Any]]:
     from .server import _tools
     from .toolset.catalog import build_catalog
     from .toolset.surface import build_surface
@@ -493,7 +493,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     tools = subparsers.add_parser("tools", help="list the tool catalog")
-    tools.add_argument("--profile", choices=PROFILES, default="core")
+    tools.add_argument("--profile", choices=PROFILES, default="external")
     tools.add_argument("--json", action="store_true")
     tools.set_defaults(func=cmd_tools)
 

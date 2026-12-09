@@ -34,10 +34,9 @@ anything outside the profile with an explicit error.
 
 | Profile | Tools | Use it for |
 |---|---:|---|
-| `core` | 19 | everyday read/write, no formatting or destructive edits |
-| `full` | 38 | formatting, destructive edits, Forms, Postmaster, Script |
-| `read-write` | 30 | automation without destructive actions |
-| `read-only` | 17 | exploration, demos, shared machines, untrusted agents |
+| `read-only` | 8 | MCP-safe reads only: exploration, demos, shared machines, untrusted agents |
+| `external` | 21 | default public MCP surface; REST-only tools/actions hidden; requires `google_backend: mcp` |
+| `internal` | 38 | full legacy surface: Forms, Postmaster, Script, bulk, REST actions |
 
 ```yaml
 tool_profile: "read-only"
@@ -53,7 +52,7 @@ Every key has an environment override:
 |---|---|---|
 | `MCP_CONFIG_FILE` | — | path to `config.yaml` / `config.json`; wins over the lookup (`./config.yaml`, then `<user config dir>/workspace-operator/config.yaml`), and must exist |
 | `MCP_AUTH_TOKEN` | `mcp_auth_token` | required before any tool call is served |
-| `MCP_TOOL_PROFILE` | `tool_profile` | `core` / `full` / `read-write` / `read-only` |
+| `MCP_TOOL_PROFILE` | `tool_profile` | `read-only` / `external` / `internal` |
 | `MCP_APPROVAL_DIR` | `approval_dir` | human approval queue; default `~/.google/approvals` (read-write in Docker) |
 | `MCP_APPROVAL_TTL` | `approval_ttl` | approval lifetime in seconds |
 | `MCP_APPROVAL_BROWSER_WAIT` | `approval_browser_wait` | seconds a destructive call waits for a browser decision (`0` disables, capped at 45) |
@@ -285,8 +284,8 @@ For questions about specific scopes, see [Google's OAuth 2.0 Scopes documentatio
 ## Code execution and local files (v1.2)
 
 - `script_run` runs arbitrary Apps Script code with the authority of the
-  OAuth token. It is marked `destructiveHint`, so the `read-write` profile hides it;
-  the `full` profile exposes it deliberately.
+  OAuth token. It is marked `destructiveHint` and is only in the `internal` profile;
+  `external` and `read-only` hide it deliberately.
 - `drive_read(action="export")` writes to the local filesystem on the machine
   running the server — `save_to` is honoured literally and the absolute path is
   echoed back. Never overwrite without `overwrite=true`.

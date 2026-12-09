@@ -67,10 +67,9 @@ class LegacySurfaceTests(unittest.TestCase):
     def test_consolidated_profile_counts(self):
         catalog = build_catalog(self.legacy)
         for name, expected in (
-            ("core", 19),
-            ("full", 38),
-            ("read-write", 30),
-            ("read-only", 17),
+            ("external", 21),
+            ("internal", 38),
+            ("read-only", 8),
         ):
             with self.subTest(profile=name):
                 self.assertEqual(len(build_surface(catalog, profile=name)), expected)

@@ -91,14 +91,14 @@ class CatalogTests(unittest.TestCase):
 
 
     def test_context_budgets(self):
-        core = build_surface(self.catalog, "core")
-        full = build_surface(self.catalog, "full")
+        external = build_surface(self.catalog, "external")
+        internal = build_surface(self.catalog, "internal")
         readonly = build_surface(self.catalog, "read-only")
-        self.assertLessEqual(len(core), 20)
-        self.assertLessEqual(core.estimated_tokens(), 4000)
-        self.assertLessEqual(len(full), 38)
-        self.assertLessEqual(full.estimated_tokens(), 9000)
-        self.assertLessEqual(len(readonly), 17)
+        self.assertLessEqual(len(external), 21)
+        self.assertLessEqual(external.estimated_tokens(), 5000)
+        self.assertLessEqual(len(internal), 38)
+        self.assertLessEqual(internal.estimated_tokens(), 9000)
+        self.assertLessEqual(len(readonly), 8)
         self.assertLessEqual(readonly.estimated_tokens(), 3200)
 
     def test_destructive_tools_are_annotated(self):

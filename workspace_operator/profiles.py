@@ -1,32 +1,26 @@
 """Tool profiles — decide which MCP tools this server exposes.
 
 A profile is a local, server-side guardrail. It complements, but never
-replaces, two other layers:
-
-* OAuth scopes — what Google actually lets the token do.
-* Client-side permissions — Antigravity ``mcp(server/tool)`` policies,
-  confirmations, and the ``readOnlyHint`` / ``destructiveHint`` annotations.
+replaces, OAuth scopes and client-side permissions.
 
 Three profiles are available:
 
-``full``
-    Every tool. The default, and the behaviour of every release before 1.1.0.
+read-only
+    Eight MCP-safe read tools. No Google data can be changed.
 
-``read-write``
-    Everything except tools annotated ``destructiveHint=True``.
-
-``read-only``
-    Only tools annotated ``readOnlyHint=True``.
-
-``external``
-    The MCP-only external surface: Google MCP-compatible tools and actions,
+external
+    The public MCP surface: Google MCP-compatible tools and actions only,
     with REST-only tools and actions removed from both the visible schema and
-    routing. Requires ``google_backend: mcp``; the server refuses to start
-    otherwise.
+    routing. Requires google_backend: mcp. This is the default.
 
-Explicit ``allowed_tools`` / ``denied_tools`` lists are applied on top of the
-profile, so one deployment can expose exactly the surface it needs: for
-example ``profile: read-write`` plus ``denied_tools: [send_email, share_file]``.
+internal
+    Every tool, including Forms, Apps Script, Postmaster, bulk and REST-only
+    actions. Only for an organisation's own deployment.
+
+full is accepted as a temporary alias for internal. core and read-write were
+removed; a deployment must choose external or internal.
+
+Explicit allowed_tools / denied_tools lists are applied on top of the profile.
 """
 
 from __future__ import annotations
@@ -34,19 +28,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence, TypeVar
 
-PROFILE_FULL = "full"
-PROFILE_CORE = "core"
-PROFILE_READ_WRITE = "read-write"
 PROFILE_READ_ONLY = "read-only"
 PROFILE_EXTERNAL = "external"
+PROFILE_INTERNAL = "internal"
 
-VALID_PROFILES = (
-    PROFILE_CORE,
-    PROFILE_FULL,
-    PROFILE_READ_WRITE,
-    PROFILE_READ_ONLY,
-    PROFILE_EXTERNAL,
-)
+VALID_PROFILES = (PROFILE_READ_ONLY, PROFILE_EXTERNAL, PROFILE_INTERNAL)
+PROFILE_ALIASES = {"full": PROFILE_INTERNAL}
+REMOVED_PROFILES = ("core", "read-write")
 
 T = TypeVar("T")
 
@@ -91,14 +79,7 @@ class ToolProfile:
     denied: frozenset = frozenset()
 
     def allows(self, tool: object) -> bool:
-        """Return True when ``tool`` passes the profile.
-
-        Pass a tool object (anything with ``name`` and optional
-        ``annotations``) so annotation-based profiles can be evaluated. A bare
-        tool name is only enough for allow/deny lists: with ``read-only`` an
-        unknown name is rejected, because the annotation cannot be checked.
-        Use :meth:`allowed_names` to pre-compute the callable surface.
-        """
+        """Return True when the tool passes the profile."""
         tool_name = getattr(tool, "name", tool)
         if not isinstance(tool_name, str):  # pragma: no cover - defensive
             return False
@@ -110,8 +91,6 @@ class ToolProfile:
 
         if self.name == PROFILE_READ_ONLY:
             return is_read_only(tool)
-        if self.name == PROFILE_READ_WRITE:
-            return not is_destructive(tool)
         return True
 
     def filter(self, tools: Iterable[T]) -> List[T]:
@@ -136,26 +115,26 @@ def resolve_profile(
     allowed_tools: Optional[Sequence[str]] = None,
     denied_tools: Optional[Sequence[str]] = None,
 ) -> ToolProfile:
-    """Build a :class:`ToolProfile` from configuration values.
+    """Build a ToolProfile from configuration values.
 
-    Args:
-        name: One of ``core``, ``full``, ``read-write``, ``read-only``.
-            ``None`` or an empty string means ``full``.
-        allowed_tools: Optional allow-list applied on top of the profile.
-        denied_tools: Optional deny-list applied last.
-
-    Raises:
-        ProfileError: If the profile name is unknown.
+    full is a temporary alias for internal. The old core and read-write names
+    raise ProfileError with migration guidance.
     """
-    profile_name = (name or PROFILE_FULL).strip().lower()
+    raw_name = (name or PROFILE_EXTERNAL).strip().lower()
+    if raw_name in REMOVED_PROFILES:
+        raise ProfileError(
+            f"Tool profile {raw_name!r} was removed. Use 'external' for the "
+            "public MCP surface or 'internal' for the full legacy surface."
+        )
+    profile_name = PROFILE_ALIASES.get(raw_name, raw_name)
     if profile_name not in VALID_PROFILES:
-        raise ProfileError(f"Unknown tool profile {profile_name!r}. Valid values: {', '.join(VALID_PROFILES)}.")
+        raise ProfileError(f"Unknown tool profile {raw_name!r}. Valid values: {', '.join(VALID_PROFILES)}.")
 
     allowed = _normalize(allowed_tools)
-    if profile_name == PROFILE_CORE:
-        from .toolset.catalog import CORE_TOOL_NAMES
+    if profile_name == PROFILE_READ_ONLY:
+        from .toolset.catalog import READ_ONLY_TOOL_NAMES
 
-        allowed = CORE_TOOL_NAMES if allowed is None else allowed & CORE_TOOL_NAMES
+        allowed = READ_ONLY_TOOL_NAMES if allowed is None else allowed & READ_ONLY_TOOL_NAMES
     elif profile_name == PROFILE_EXTERNAL:
         from .toolset.catalog import EXTERNAL_TOOL_NAMES
 
@@ -165,7 +144,6 @@ def resolve_profile(
     if allowed is not None and denied:
         both = allowed & denied
         if both:
-            # Deny wins; spelling it out avoids a silent surprise at runtime.
             allowed = frozenset(allowed - both)
 
     return ToolProfile(name=profile_name, allowed=allowed, denied=denied)

@@ -84,7 +84,7 @@ def test_external_profile_requires_mcp_backend():
         google_backend="rest",
         tool_profile="external",
     )
-    with pytest.raises(SystemExit, match="requires google_backend=mcp"):
+    with pytest.raises(SystemExit, match="require google_backend=mcp"):
         create_server(config, logging.getLogger("test.external-profile"))
 
 

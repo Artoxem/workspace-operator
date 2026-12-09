@@ -37,7 +37,7 @@ GOLDEN = Path(__file__).parent / "data" / "call_tool_branches.json"
 def _config(tmp, **overrides):
     values = dict(
         client_secrets_file="s", token_file="t", backup_dir=tmp, log_file=None,
-        mcp_auth_token="x", scopes=[], tool_profile="full", scope_routing=False,
+        mcp_auth_token="x", scopes=[], tool_profile="full", scope_routing=False, google_backend="mcp",
         approval_dir=tmp, bulk_dir=tmp, retry_attempts=1, audit_log=str(Path(tmp) / "audit.jsonl"),
         approval_url="http://127.0.0.1:8765",
     )
@@ -158,14 +158,14 @@ async def _accept_without_flag(_context, params):
 
 SCENARIOS = {
     "ok_direct_tool": dict(tool="drive_read", arguments={"action": "metadata", "file_id": "F"}),
-    "ok_default_profile_core": dict(tool="drive_read", arguments={"action": "metadata", "file_id": "F"}, profile="core"),
+    "ok_default_profile_core": dict(tool="drive_read", arguments={"action": "metadata", "file_id": "F"}, profile="external"),
     "no_arguments_at_all": dict(tool="drive_read", arguments=None),
     "missing_required_argument": dict(tool="drive_read", arguments={"action": "metadata"}),
     "unknown_action": dict(tool="drive_read", arguments={"action": "explode"}),
     "missing_action": dict(tool="drive_read", arguments={"file_id": "F"}),
     "legacy_alias_with_action": dict(tool="drive_get_metadata", arguments={"file_id": "F"}),
     "legacy_alias_direct_target": dict(tool="drive_search_advanced", arguments={"query": "x"}),
-    "legacy_alias_hidden_by_profile": dict(tool="drive_remove_permission", arguments={"file_id": "f", "permission_id": "p"}, profile="core"),
+    "legacy_alias_hidden_by_profile": dict(tool="drive_remove_permission", arguments={"file_id": "f", "permission_id": "p"}, profile="external"),
     "removed_tool": dict(tool="slides_create", arguments={"title": "x"}),
     "outside_profile_unknown": dict(tool="totally_unknown", arguments={}),
     "outside_profile_read_only": dict(tool="drive_write", arguments={"action": "rename", "file_id": "f", "name": "n"}, profile="read-only"),

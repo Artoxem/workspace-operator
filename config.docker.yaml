@@ -11,8 +11,8 @@ log_file: "/home/app/data/mcp_operations.log"
 # Override at runtime with -e MCP_AUTH_TOKEN=... (required by the HTTP transport).
 mcp_auth_token: "change_me"
 
-tool_profile: "core"   # core (19) | full (38) | read-write (30) | read-only (17); override with MCP_TOOL_PROFILE
-# Managed Google MCP pilot for calendar lists, Gmail labels and Drive search.
+tool_profile: "external"   # read-only (8) | external (21) | internal (38); override with MCP_TOOL_PROFILE
+# Public Google Workspace MCP path. Use "rest" only for an internal legacy deployment.
 google_backend: "mcp"
 # approval_dir is intentionally not set: approvals live in /home/app/.google/approvals,
 # the credentials folder the host shares with the container (see the mount above).

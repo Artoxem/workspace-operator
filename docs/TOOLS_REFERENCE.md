@@ -6,10 +6,9 @@ Workspace Operator 2.0 exposes 38 consolidated tools. Call a tool with an `actio
 
 | Profile | Tools | Use it for |
 |---|---:|---|
-| `core` | 19 | default everyday surface |
-| `full` | 38 | everything |
-| `read-write` | 30 | no destructive actions |
-| `read-only` | 17 | reads only |
+| `read-only` | 8 | MCP-safe reads only |
+| `external` | 21 | default public MCP surface |
+| `internal` | 38 | everything, including internal legacy |
 
 ## Tools
 

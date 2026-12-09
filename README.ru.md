@@ -5,7 +5,7 @@
 **Глубокая автоматизация Google Workspace через Model Context Protocol**
 
 Drive · Docs · Sheets · Gmail · Calendar · Tasks · Forms · Apps Script — один
-локальный MCP-сервер с **38 консолидированными инструментами** (19 в профиле `core` по
+локальный MCP-сервер с **38 консолидированными инструментами** (21 в профиле `external` по
 умолчанию), многошаговыми записями и профилями на стороне сервера.
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
@@ -56,7 +56,7 @@ Workspace Operator работает на вашей машине,
 | Локальные файлы | — | **загрузка, экспорт в pdf/docx/xlsx/csv** |
 | Форматирование Sheets | — | **жирный, цвета, форматы чисел, ширины, закрепление** |
 | Треды Gmail | отдельные письма | **треды, вложения, ответы в тред** |
-| Профили инструментов на сервере | IAM / allow-list админа | **read-only / core / read-write / full + allow-deny** |
+| Профили инструментов на сервере | IAM / allow-list админа | **read-only / external / internal + allow-deny** |
 
 Официальные серверы — правильный выбор для «спроси у почты».
 Workspace Operator — для «измени рабочее пространство так, чтобы можно было откатить».
@@ -188,7 +188,8 @@ client_secrets_file: "/home/you/.google/oauth.keys.json"
 token_file: "/home/you/.google/token.json"
 backup_dir: "/home/you/.google/backups"
 # mcp_auth_token: лучше переменная окружения MCP_AUTH_TOKEN (см. ниже)
-tool_profile: "core"            # core | full | read-write | read-only
+tool_profile: "external"        # read-only | external | internal
+google_backend: "mcp"           # mcp для external/read-only; rest только для internal
 ```
 
 Сервер сам ищет файл конфигурации: `./config.yaml` (или `.yml` / `.json`), затем
@@ -269,21 +270,23 @@ tool_profile: "core"            # core | full | read-write | read-only
 
 | Профиль | Инструментов | Для чего |
 |---|---:|---|
-| `core` | 19 | ежедневное чтение/запись без форматирования и destructive |
-| `full` | 38 | форматирование, destructive, Forms, Postmaster, Script |
-| `read-write` | 30 | автоматизация без destructive |
-| `read-only` | 17 | разведка, демо, общие машины, недоверенные агенты |
-| `external` | 21 | публичная MCP-поверхность; REST-only tools/actions скрыты; требует `google_backend: mcp` |
+| `read-only` | 8 | только MCP-safe чтение: разведка, демо, недоверенные агенты |
+| `external` | 21 | публичная MCP-поверхность по умолчанию; REST-only tools/actions скрыты; требует `google_backend: mcp` |
+| `internal` | 38 | полный legacy: Forms, Postmaster, Script, bulk, REST-actions |
+
+`external` — default новой установки с `google_backend: mcp`. `read-only` и
+`external` не запускаются с `rest`. Только `internal` может использовать `rest`;
+`full` временно работает как alias для него.
 
 ```yaml
-tool_profile: "core"
+tool_profile: "external"
 # Необязательно, применяется поверх профиля. Запрет важнее разрешения.
 allowed_tools: ["workspace_search", "sheets_read", "read_doc", "gmail_read"]
 denied_tools: ["gmail_write", "drive_write"]
 ```
 
 Переменные окружения: `MCP_TOOL_PROFILE`, `MCP_ALLOWED_TOOLS`, `MCP_DENIED_TOOLS`.
-`workspace-operator serve --profile full` задаёт профиль на один запуск и перекрывает
+`workspace-operator serve --profile internal` задаёт профиль на один запуск и перекрывает
 и файл конфигурации, и `MCP_TOOL_PROFILE`.
 Заблокированный вызов возвращает понятное объяснение, а не молчит.
 
@@ -362,9 +365,8 @@ heartbeat помощника. При `MCP_APPROVAL_BROWSER_WAIT=0` (по умо�
 python -m workspace_operator serve --http --port 8765
 ```
 
-Профили доступны как стабильные пути: `/mcp` (профиль из конфига, обычно
-`core`), `/mcp/read`, `/mcp/read-write`, `/mcp/full` и — при
-`google_backend: mcp` — `/mcp/external`. Подключайте клиента к нужной
+Профили доступны как стабильные пути: `/mcp` (профиль из конфига, по умолчанию
+`external`), `/mcp/read` и — при `google_backend: mcp` — `/mcp/external`. Подключайте клиента к нужной
 поверхности; список стабилен для соединения.
 
 * по умолчанию слушает `127.0.0.1` — из сети недоступен;
@@ -409,10 +411,8 @@ curl http://127.0.0.1:8765/healthz
 `--http --host 0.0.0.0 --allow-network --insecure` **и** оставьте проброс
 `-p 127.0.0.1:8765:8765` (иначе контейнер окажется в сети без TLS). Загрузка файлов
 внутри контейнера ограничена папкой `/home/app/data/upload`. Шаблон
-`config.docker.yaml` оставляет консервативный профиль `core` (20 инструментов);
-поставьте `MCP_TOOL_PROFILE=full` (или `read-write`, `read-only`) в `.env`, чтобы
-изменить видимую поверхность, не редактируя отслеживаемый конфиг — Compose передаёт
-переменную в контейнер.
+`config.docker.yaml` по умолчанию использует `external` + `google_backend: mcp`;
+`MCP_TOOL_PROFILE=internal` нужен только для собственного legacy-развёртывания.
 
 **docker run — Linux/macOS**
 
@@ -463,7 +463,7 @@ docker run -i --rm \
 
 ## Каталог инструментов
 
-38 consolidated tools. The default `core` profile exposes 19; `full` adds formatting, destructive edits, Forms, Postmaster and Script actions.
+38 consolidated tools. Профиль `external` по умолчанию даёт 21 MCP-совместимый инструмент; `internal` добавляет Forms, Postmaster, Script, bulk и REST-only действия.
 
 Call a consolidated tool with an `action`, for example `drive_read(action="metadata", file_id=...)` or `sheets_write(action="append", spreadsheet_id=..., range=..., values=...)`.
 
@@ -512,7 +512,7 @@ Call a consolidated tool with an `action`, for example `drive_read(action="metad
 
 При `google_backend: mcp` создание, копирование, переименование, доступ, корзина, загрузка и экспорт Drive работают через Google Workspace MCP. Несколько операций не имеют соответствующего Google MCP tool и намеренно недоступны в этом backend: восстановление файла из корзины, удаление/отзыв прав Drive и конвертация загрузки в Google Docs/Sheets. Инструмент вернёт явную ошибку; используйте Drive UI или подходящий internal REST-режим. MCP-загрузка передаётся в base64 и ограничена 20 MiB на файл.
 
-Создание, append, замена, форматирование, изображения и таблицы Docs, а также create/complete Tasks тоже используют Google MCP в этом backend. Все write-операции Sheets (создание таблицы, листы, значения, форматирование, структура, графики, pivot и validation) используют Google MCP в этом backend. Пока не переведены на MCP: перенос событий Calendar, удаление черновика Gmail, reply-all черновики, Gmail profile/list/search/attachment, а также Forms, Apps Script, Postmaster и массовые операции. Они остаются на явном internal backend и пока не входят в совместимый внешний MCP-профиль.
+Создание, append, замена, форматирование, изображения и таблицы Docs, а также create/complete Tasks используют Google MCP. Все write-операции Sheets, Gmail profile/list/search, reply-all черновики и drafts/send/reply/labels/filters тоже используют Google MCP. В публичной MCP-поверхности по-прежнему недоступны: перенос событий Calendar, удаление черновика Gmail, скачивание вложений Gmail, Forms, Apps Script, Postmaster и массовые операции. Они доступны только в явном `internal`-развёртывании.
 
 ### Ресурсы
 
@@ -550,7 +550,7 @@ Call a consolidated tool with an `action`, for example `drive_read(action="metad
 | Стейджинг Apps Script | `script_write.prepare` → `script_write.execute` (сначала бэкап) |
 | Scope-routing | инструменты без нужного Google-скоупа скрываются на старте |
 | Аннотации | у каждого инструмента `readOnlyHint` / `destructiveHint` |
-| Профили | `core` (по умолчанию), `full`, `read-write`, `read-only` + allow/deny |
+| Профили | `external` (по умолчанию), `read-only`, `internal` + allow/deny |
 
 > ⚠️ Агент получает доступ ко всему, что разрешает ваш OAuth-токен. Для чувствительных
 > аккаунтов — read-only скоупы и профиль `read-only`: [docs/ru/SECURITY.md](docs/ru/SECURITY.md).
@@ -562,7 +562,7 @@ server.py                    собирает MCP-сервер и регистр
 workspace_operator/
 ├─ toolset/                  типизированный каталог, router, scope/profile surface
 │  ├─ models.py              ToolSpec / ActionSpec / Safety / Surface
-│  ├─ catalog.py             39 консолидированных инструментов и action → handler
+│  ├─ catalog.py             38 консолидированных инструментов и action → handler
 │  ├─ surface.py             фильтрация по профилю и скоупам
 │  ├─ routing.py             валидация action и confirm
 │  └─ scopes.py              выданные Google-скоупы из token file
@@ -572,7 +572,7 @@ workspace_operator/
 ├─ prompts.py                сообщения промптов из живых данных Gmail/Calendar/Drive/Sheets
 ├─ resources.py              ресурсы только для чтения (Drive, Gmail, Calendar, Sheets, Docs)
 ├─ dispatch.py               таблица маршрутов: имя handler → функция + разбор аргументов
-├─ profiles.py               core / full / read-write / read-only
+├─ profiles.py               read-only / external / internal
 ├─ config.py                 конфиг + переменные окружения
 ├─ auth.py                   OAuth 2.0; обновление токена под файловой блокировкой
 ├─ secure_files.py           атомарная запись с правами владельца, блокировка, защищённые пути
@@ -648,7 +648,7 @@ python -m mypy
 | [SECURITY.md](docs/ru/SECURITY.md) | Скоупы, профили, модель безопасности |
 | [IDE_SETUP.md](docs/ru/IDE_SETUP.md) | Antigravity, Cursor, Windsurf, VS Code |
 | [TROUBLESHOOTING.md](docs/ru/TROUBLESHOOTING.md) | Симптом → причина → решение, включая Docker |
-| [PROFILES.md](docs/ru/PROFILES.md) | Выбор core/full/read-only |
+| [PROFILES.md](docs/ru/PROFILES.md) | Выбор read-only/external/internal |
 | [MIGRATION_2.0.md](docs/ru/MIGRATION_2.0.md) | Переход с 1.x на 2.0 |
 | [APPROVALS.md](docs/ru/APPROVALS.md) | Подтверждение destructive-вызовов |
 | [VERSIONS.md](docs/VERSIONS.md) | История версий и сводка релизов |
@@ -661,7 +661,7 @@ python -m mypy
 | [SECURITY.md](docs/SECURITY.md) | Scopes, profiles, safety model |
 | [IDE_SETUP.md](docs/IDE_SETUP.md) | Antigravity, Cursor, Windsurf, VS Code |
 | [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Symptom → fix, including Docker |
-| [PROFILES.md](docs/PROFILES.md) | Choosing core/full/read-only |
+| [PROFILES.md](docs/PROFILES.md) | Choosing read-only/external/internal |
 | [MIGRATION_2.0.md](docs/MIGRATION_2.0.md) | 1.x → 2.0 mapping |
 | [LEARN.md](LEARN.md) | How this server was built |
 | [VERSIONS.md](docs/VERSIONS.md) | Version history and release summary |
@@ -687,7 +687,7 @@ python -m mypy
 - [x] Calendar: обновление, удаление, ответ на приглашения
 - [x] `digest` и `compare_tables`
 - [x] Опциональный HTTP-транспорт (Streamable HTTP, stateless, localhost-first)
-- [x] 2.0: консолидированный surface, scope routing, профиль core
+- [x] 2.0: консолидированный surface, scope routing; 2.11: три профиля
 
 ## Ответственность
 

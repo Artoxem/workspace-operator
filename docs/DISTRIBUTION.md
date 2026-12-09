@@ -111,7 +111,7 @@ Medium (directories):
 > Script and Postmaster. Bulk operations resolve a selector once, show a
 > five-item plan, then run in the background with progress, cancellation, a
 > result artifact and undo. Runs over stdio or Docker/HTTP with your own OAuth
-> client; read-only and read-write profiles plus JSONL audit.
+> client; read-only, external and internal profiles plus JSONL audit.
 
 Install lines:
 

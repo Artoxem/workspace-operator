@@ -90,8 +90,8 @@ class ConfigLookupTests(unittest.TestCase):
 
     def test_json_local_config_is_discovered(self):
         os.chdir(self.empty)
-        (self.empty / "config.json").write_text('{"tool_profile": "read-write"}', encoding="utf-8")
-        self.assertEqual(load_config().tool_profile, "read-write")
+        (self.empty / "config.json").write_text('{"tool_profile": "internal"}', encoding="utf-8")
+        self.assertEqual(load_config().tool_profile, "internal")
 
     def test_user_config_is_discovered(self):
         os.chdir(self.empty)
@@ -118,7 +118,7 @@ class ConfigLookupTests(unittest.TestCase):
     def test_defaults_when_no_file_exists(self):
         os.chdir(self.empty)
         config = load_config()
-        self.assertEqual(config.tool_profile, "core")
+        self.assertEqual(config.tool_profile, "external")
         self.assertIsNone(config.config_file)
         self.assertEqual(config.config_source, "defaults")
 
@@ -134,16 +134,16 @@ class ConfigLookupTests(unittest.TestCase):
         os.chdir(self.empty)
         write_config(self.empty / "config.yaml", {"tool_profile": "read-only"})
         os.environ["MCP_TOOL_PROFILE"] = "full"
-        self.assertEqual(load_config(tool_profile="core").tool_profile, "core")
+        self.assertEqual(load_config(tool_profile="external").tool_profile, "external")
 
     # -- command line -----------------------------------------------------
 
     def test_parser_accepts_config_and_serve_profile(self):
         args = build_parser().parse_args(
-            ["--config", "x.yaml", "serve", "--http", "--profile", "full"]
+            ["--config", "x.yaml", "serve", "--http", "--profile", "internal"]
         )
         self.assertEqual(args.config, "x.yaml")
-        self.assertEqual(args.profile, "full")
+        self.assertEqual(args.profile, "internal")
         self.assertIsNone(build_parser().parse_args(["version"]).config)
 
     def test_main_reports_a_missing_explicit_config(self):

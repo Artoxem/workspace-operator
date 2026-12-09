@@ -14,7 +14,7 @@ pip install -e ".[dev]"
 python -m pytest                            # 486 tests, no network
 python -m ruff check workspace_operator tests
 python -m mypy
-python -m workspace_operator tools --profile core
+python -m workspace_operator tools --profile external
 python -m build                             # sdist + wheel into dist/
 python -m twine check dist/*                # optional, needs twine
 ```

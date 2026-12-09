@@ -39,6 +39,20 @@ EXTERNAL_TOOL_NAMES = frozenset(
     }
 )
 
+READ_ONLY_TOOL_NAMES = frozenset(
+    {
+        "compare_tables",
+        "drive_search",
+        "drive_read",
+        "read_doc",
+        "sheets_read",
+        "gmail_read",
+        "calendar_read",
+        "tasks_read",
+    }
+)
+
+
 EXTERNAL_ACTION_NAMES = {
     "drive_write": frozenset({"create_folder", "copy", "rename", "upload", "share"}),
     "calendar_write": frozenset({"meeting", "update", "respond", "color"}),

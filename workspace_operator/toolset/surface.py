@@ -7,8 +7,8 @@ from typing import Iterable, Optional, Sequence
 
 from mcp import types
 
-from ..profiles import PROFILE_EXTERNAL, ToolProfile, resolve_profile
-from .catalog import CORE_TOOL_NAMES, EXTERNAL_ACTION_NAMES
+from ..profiles import PROFILE_EXTERNAL, PROFILE_READ_ONLY, ToolProfile, resolve_profile
+from .catalog import EXTERNAL_ACTION_NAMES
 from .models import ScopeMode, Surface, ToolSpec, safety_from_annotations
 
 
@@ -92,17 +92,14 @@ def filter_by_scopes(
 
 def build_surface(
     tools: Iterable[ToolSpec],
-    profile: str | ToolProfile = "core",
+    profile: str | ToolProfile = "external",
     granted_scopes: Optional[Iterable[str]] = None,
     allowed: Optional[Iterable[str]] = None,
     denied: Optional[Iterable[str]] = None,
 ) -> Surface:
     """Apply scope routing first, then the named profile."""
     scoped = filter_by_scopes(tools, granted_scopes)
-    if profile == "core":
-        active = ToolProfile("core", allowed=CORE_TOOL_NAMES)
-    else:
-        active = profile if isinstance(profile, ToolProfile) else resolve_profile(profile)
+    active = profile if isinstance(profile, ToolProfile) else resolve_profile(profile)
     visible = tuple(active.filter(scoped))
     if allowed is not None:
         allowed_set = frozenset(allowed)
@@ -111,7 +108,7 @@ def build_surface(
         denied_set = frozenset(denied)
         visible = tuple(tool for tool in visible if tool.name not in denied_set)
     name = active.name
-    if name == PROFILE_EXTERNAL:
+    if name in (PROFILE_EXTERNAL, PROFILE_READ_ONLY):
         visible = tuple(
             _restrict_actions(tool, EXTERNAL_ACTION_NAMES[tool.name]) if tool.name in EXTERNAL_ACTION_NAMES else tool
             for tool in visible

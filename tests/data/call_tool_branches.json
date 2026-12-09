@@ -9,7 +9,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approval-required",
     "tool": "calendar_delete"
    },
@@ -20,7 +20,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "calendar_delete"
    }
@@ -49,7 +49,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approval-required",
     "tool": "bulk_run"
    }
@@ -70,7 +70,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approval-required",
     "tool": "calendar_delete"
    }
@@ -91,7 +91,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approval-required",
     "tool": "calendar_delete"
    }
@@ -112,7 +112,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approval-required",
     "tool": "calendar_delete"
    }
@@ -141,7 +141,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "dry-run",
     "tool": "calendar_delete"
    }
@@ -162,7 +162,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "drive_read"
    }
@@ -188,7 +188,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "dry-run",
     "tool": "drive_write"
    }
@@ -208,7 +208,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approved-in-chat",
     "tool": "calendar_delete"
    },
@@ -218,7 +218,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "calendar_delete"
    }
@@ -245,7 +245,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approval-declined",
     "tool": "calendar_delete"
    }
@@ -265,7 +265,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approval-cancelled",
     "tool": "calendar_delete"
    }
@@ -285,7 +285,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "approval-declined",
     "tool": "calendar_delete"
    }
@@ -306,7 +306,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "exception",
     "tool": "drive_read"
    }
@@ -351,7 +351,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "error",
     "tool": "drive_read"
    }
@@ -376,7 +376,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "error",
     "tool": "drive_read"
    }
@@ -401,7 +401,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "drive_read"
    }
@@ -427,7 +427,7 @@
     "client": "stdio",
     "duration_ms": "int",
     "error": "boom",
-    "profile": "full",
+    "profile": "internal",
     "status": "exception",
     "tool": "drive_read"
    }
@@ -453,7 +453,7 @@
     "client": "stdio",
     "duration_ms": "int",
     "error": "Quota exceeded for today.",
-    "profile": "full",
+    "profile": "internal",
     "status": "error",
     "tool": "drive_read"
    }
@@ -478,7 +478,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "error",
     "tool": "drive_read"
    }
@@ -503,7 +503,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "drive_read"
    }
@@ -528,7 +528,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "drive_read"
    }
@@ -552,7 +552,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "drive_search_advanced"
    }
@@ -572,7 +572,7 @@
   "approvals_created": 0,
   "audit": [],
   "content": [
-   "Tool 'drive_remove_permission' maps to 'drive_permissions', which is hidden by the active profile (core) or by scope routing."
+   "Tool 'drive_remove_permission' maps to 'drive_permissions', which is hidden by the active profile (external) or by scope routing."
   ],
   "handler_calls": [],
   "is_error": true
@@ -587,7 +587,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "drive_get_metadata"
    }
@@ -612,7 +612,7 @@
     "client": "stdio",
     "duration_ms": "int",
     "error": "Tool 'drive_read' requires an 'action'. Available actions: metadata, export, list_permissions.",
-    "profile": "full",
+    "profile": "internal",
     "status": "invalid",
     "tool": "drive_read"
    }
@@ -634,7 +634,7 @@
     "client": "stdio",
     "duration_ms": "int",
     "error": "MCP_AUTH_TOKEN is not set. Set environment variable MCP_AUTH_TOKEN to enable MCP access.",
-    "profile": "full",
+    "profile": "internal",
     "status": "exception",
     "tool": "drive_read"
    }
@@ -655,7 +655,7 @@
     "client": "stdio",
     "duration_ms": "int",
     "error": "Action 'metadata' requires: file_id.",
-    "profile": "full",
+    "profile": "internal",
     "status": "invalid",
     "tool": "drive_read"
    }
@@ -674,7 +674,7 @@
     "client": "stdio",
     "duration_ms": "int",
     "error": "Tool 'drive_read' requires an 'action'. Available actions: metadata, export, list_permissions.",
-    "profile": "full",
+    "profile": "internal",
     "status": "invalid",
     "tool": "drive_read"
    }
@@ -695,7 +695,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "core",
+    "profile": "external",
     "status": "ok",
     "tool": "drive_read"
    }
@@ -720,7 +720,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "drive_read"
    }
@@ -748,7 +748,7 @@
   "approvals_created": 0,
   "audit": [],
   "content": [
-   "Tool 'totally_unknown' is disabled by the active tool profile (full). Adjust tool_profile, allowed_tools or denied_tools in config.yaml to enable it."
+   "Tool 'totally_unknown' is disabled by the active tool profile (internal). Adjust tool_profile, allowed_tools or denied_tools in config.yaml to enable it."
   ],
   "handler_calls": [],
   "is_error": true
@@ -790,7 +790,7 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "ok",
     "tool": "drive_read"
    }
@@ -821,7 +821,7 @@
     "client": "stdio",
     "duration_ms": "int",
     "error": "Unknown action 'explode' for 'drive_read'. Available actions: metadata, export, list_permissions.",
-    "profile": "full",
+    "profile": "internal",
     "status": "invalid",
     "tool": "drive_read"
    }
@@ -843,13 +843,13 @@
     ],
     "client": "stdio",
     "duration_ms": "int",
-    "profile": "full",
+    "profile": "internal",
     "status": "error",
     "tool": "drive_write"
    }
   ],
   "content": [
-   "Error renaming file: Client secrets file not found at s"
+   "Error renaming file: Google MCP drive/update_file failed: Client secrets file not found at s"
   ],
   "handler_calls": [],
   "is_error": true

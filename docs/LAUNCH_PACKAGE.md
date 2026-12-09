@@ -1,7 +1,7 @@
 # Launch package
 
 Copy-paste material for directories and launch posts. Everything here is written
-for the current release, 2.10.0. Update the version in install lines before
+for the current release, 2.11.0. Update the version in install lines before
 posting a newer release.
 
 ## One-liners
@@ -25,7 +25,7 @@ posting a newer release.
 > Bulk changes use a plan → confirm → run → undo flow: resolve the selector once,
 > review counts and a five-item sample, then run in the background with progress,
 > cancellation and a result artifact. Runs locally over your own OAuth client,
-> over stdio or in a loopback-only Docker container, with read-only / read-write /
+> over stdio or in a loopback-only Docker container, with read-only / external / internal /
 > full profiles and a JSONL audit log. MIT licensed.
 
 ## Links
@@ -144,7 +144,7 @@ Body:
 > reversible; public sharing needs an explicit second flag.
 >
 > It runs locally with your own OAuth client, over stdio or a loopback-only
-> Docker container. There are read-only / read-write / full profiles, a JSONL
+> Docker container. There are read-only / external / internal profiles, a JSONL
 > audit log, and 38 tools across Drive, Docs, Sheets, Gmail, Calendar,
 > Tasks, Forms, Apps Script and Postmaster.
 >

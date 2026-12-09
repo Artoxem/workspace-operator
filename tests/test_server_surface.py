@@ -31,6 +31,7 @@ def config(profile: str, token_file: str = "missing-token.json", scope_routing: 
         tool_profile=profile,
         scope_routing=scope_routing,
         approval_dir=approval_dir,
+        google_backend="mcp",
     )
 
 
@@ -76,12 +77,12 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async def check(session):
             tools = (await session.list_tools()).tools
             names = {tool.name for tool in tools}
-            self.assertEqual(len(tools), 19)
-            self.assertIn("workspace_search", names)
+            self.assertEqual(len(tools), 21)
+            self.assertNotIn("workspace_search", names)
             self.assertNotIn("slides_create", names)
-            self.assertNotIn("docs_edit", names)
+            self.assertIn("docs_edit", names)
 
-        await self._with_server("core", check)
+        await self._with_server("external", check)
 
     async def test_scope_routing_hides_unfunded_domains(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -140,7 +141,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(result.is_error)
             self.assertIn("APPROVAL REQUIRED", result.content[0].text)
 
-        await self._with_server("core", check)
+        await self._with_server("internal", check)
 
     async def test_legacy_alias_to_destructive_returns_challenge(self):
         async def check(session):
@@ -151,7 +152,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await self._with_server("full", check)
 
     async def test_approved_call_executes_and_is_one_time(self):
-        cfg = config("core", approval_dir=self.tmp.name)
+        cfg = config("internal", approval_dir=self.tmp.name)
 
         async def check(session):
             first = await session.call_tool("gmail_delete", {"action": "draft", "draft_id": "d"})
@@ -175,7 +176,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(reused.is_error)
                 self.assertIn("already used", reused.content[0].text.lower())
 
-        await self._with_server("core", check)
+        await self._with_server("internal", check)
 
     async def test_elicitation_accept_executes(self):
         seen = {}
@@ -194,7 +195,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(handler.called)
             self.assertIn("Approve", seen["message"])
 
-        await self._with_server("core", check, elicitation_callback=approve)
+        await self._with_server("internal", check, elicitation_callback=approve)
 
     async def test_elicitation_decline_blocks(self):
         async def decline(_context, params):
@@ -207,10 +208,10 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("did not approve", result.content[0].text)
                 handler.assert_not_called()
 
-        await self._with_server("core", check, elicitation_callback=decline)
+        await self._with_server("internal", check, elicitation_callback=decline)
 
     async def test_approval_is_bound_to_arguments(self):
-        cfg = config("core", approval_dir=self.tmp.name)
+        cfg = config("internal", approval_dir=self.tmp.name)
 
         async def check(session):
             first = await session.call_tool("gmail_delete", {"action": "draft", "draft_id": "d1"})
@@ -225,7 +226,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(changed.is_error)
             self.assertIn("changed", changed.content[0].text.lower())
 
-        await self._with_server("core", check)
+        await self._with_server("internal", check)
 
     async def test_legacy_alias_hidden_by_profile(self):
         async def check(session):
@@ -235,7 +236,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.is_error)
             self.assertIn("hidden", result.content[0].text.lower())
 
-        await self._with_server("core", check)
+        await self._with_server("external", check)
 
     async def test_removed_tool_has_migration_error(self):
         async def check(session):
@@ -252,7 +253,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.is_error)
             self.assertIn("Unknown action", result.content[0].text)
 
-        await self._with_server("core", check)
+        await self._with_server("external", check)
 
 
 if __name__ == "__main__":

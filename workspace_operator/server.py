@@ -155,12 +155,13 @@ def _prompts() -> List[types.Prompt]:
 def create_server(config: Config, logger) -> Server:
     """Build a fully configured MCP server (transport independent)."""
     if (
-        str(config.tool_profile or "").strip().lower() == "external"
+        str(config.tool_profile or "").strip().lower() in {"external", "read-only"}
         and str(config.google_backend or "").strip().lower() != "mcp"
     ):
         raise SystemExit(
-            "Configuration error: the external profile requires google_backend=mcp. "
-            "Use profile 'full' or 'read-write' only for an eligible internal REST deployment."
+            "Configuration error: the external and read-only profiles require "
+            "google_backend=mcp. Use profile 'internal' only for an eligible internal "
+            "REST deployment."
         )
     legacy_tools = _tools()
     catalog = build_catalog(legacy_tools)

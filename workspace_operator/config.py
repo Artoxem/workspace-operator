@@ -43,7 +43,7 @@ class Config:
     mcp_auth_token: Optional[str]
     scopes: List[str]
     log_level: int = _logging.INFO
-    tool_profile: str = "core"
+    tool_profile: str = "external"
     scope_routing: bool = True
     allow_public_sharing: bool = False
     allowed_tools: Optional[List[str]] = None
@@ -194,16 +194,16 @@ def load_config(config_path: Optional[str] = None, tool_profile: Optional[str] =
     scopes = file_config.get("scopes") or DEFAULT_SCOPES
     scopes = list(scopes)
 
-    google_backend = (
-        str(os.environ.get("MCP_GOOGLE_BACKEND", file_config.get("google_backend", "rest"))).strip().lower()
-    )
+    google_backend = str(os.environ.get("MCP_GOOGLE_BACKEND", file_config.get("google_backend", "mcp"))).strip().lower()
     if google_backend not in {"rest", "mcp"}:
         raise ValueError("google_backend must be 'rest' or 'mcp'")
 
     log_level_str = os.environ.get("GOOGLE_LOG_LEVEL", str(file_config.get("log_level", "INFO")))
     log_level = getattr(_logging, log_level_str.upper(), _logging.INFO)
 
-    tool_profile = tool_profile or os.environ.get("MCP_TOOL_PROFILE") or str(file_config.get("tool_profile", "core"))
+    tool_profile = (
+        tool_profile or os.environ.get("MCP_TOOL_PROFILE") or str(file_config.get("tool_profile", "external"))
+    )
 
     allowed_tools = _env_list("MCP_ALLOWED_TOOLS") or file_config.get("allowed_tools")
     if allowed_tools is not None:

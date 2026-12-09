@@ -19,8 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = build_catalog(_tools())
 TOOL_NAMES = [tool.name for tool in TOOLS]
 TOTAL = len(TOOLS)
-CORE = len(build_surface(TOOLS, "core"))
-READ_WRITE = len(build_surface(TOOLS, "read-write"))
+EXTERNAL = len(build_surface(TOOLS, "external"))
 READ_ONLY = len(build_surface(TOOLS, "read-only"))
 
 # Release notes and specs describe past versions on purpose.
@@ -217,18 +216,18 @@ class AgentFacingApprovalDocsTests(unittest.TestCase):
 class ProfileCountTests(unittest.TestCase):
     def test_readme_profile_table(self):
         text = read("README.md")
-        for label, value in (("core", CORE), ("full", TOTAL), ("read-write", READ_WRITE), ("read-only", READ_ONLY)):
+        for label, value in (("read-only", READ_ONLY), ("external", EXTERNAL), ("internal", TOTAL)):
             self.assertIn(f"| `{label}` | {value} |", text)
 
     def test_russian_readme_profile_table(self):
         text = read("README.ru.md")
-        for label, value in (("core", CORE), ("full", TOTAL), ("read-write", READ_WRITE), ("read-only", READ_ONLY)):
+        for label, value in (("read-only", READ_ONLY), ("external", EXTERNAL), ("internal", TOTAL)):
             self.assertIn(f"| `{label}` | {value} |", text)
 
     def test_security_docs(self):
         for rel in ("docs/SECURITY.md", "docs/ru/SECURITY.md"):
             text = read(rel)
-            for label, value in (("core", CORE), ("full", TOTAL), ("read-write", READ_WRITE), ("read-only", READ_ONLY)):
+            for label, value in (("read-only", READ_ONLY), ("external", EXTERNAL), ("internal", TOTAL)):
                 with self.subTest(file=rel, profile=label):
                     self.assertIn(f"| `{label}` | {value} |", text)
 
@@ -236,14 +235,14 @@ class ProfileCountTests(unittest.TestCase):
         for rel in ("docs/TOOLS_REFERENCE.md", "docs/ru/TOOLS_REFERENCE.md"):
             text = read(rel)
             with self.subTest(file=rel):
-                self.assertIn(f"| `read-write` | {READ_WRITE} |", text)
+                self.assertIn(f"| `external` | {EXTERNAL} |", text)
                 self.assertIn(f"| `read-only` | {READ_ONLY} |", text)
 
     def test_antigravity_guide(self):
         text = read("antigravity/README.md")
         self.assertIn(f"| `read-only` | {READ_ONLY} read tools", text)
-        self.assertIn(f"| `read-write` | {READ_WRITE} tools", text)
-        self.assertIn(f"| `full` | all {TOTAL} tools", text)
+        self.assertIn(f"| `external` | {EXTERNAL} tools", text)
+        self.assertIn(f"| `internal` | all {TOTAL} tools", text)
 
 
 class LegacyNameTests(unittest.TestCase):
