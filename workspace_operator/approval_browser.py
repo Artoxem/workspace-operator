@@ -19,6 +19,8 @@ invalidate a tab that is already open.
 from __future__ import annotations
 
 import json
+import os
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -33,6 +35,8 @@ from .approvals import ApprovalError, ApprovalStore
 STATE_FILE_NAME = "watch-state.json"
 INSTANCE_MAX_AGE = 5.0
 PROBE_TIMEOUT = 2.0
+CODE_CHECK_INTERVAL = 15.0
+REEXEC_ENV = "WORKSPACE_OPERATOR_WATCH_REEXEC"
 
 
 def _stamp() -> str:
@@ -47,10 +51,14 @@ def validate_url(url: str) -> str:
     except ValueError:
         raise ApprovalError("Invalid approval browser URL.") from None
     if (
-        not parts.hostname or parts.username is not None or parts.query or parts.fragment
-        or (parts.scheme != "https" and not (
-            parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"}
-        ))
+        not parts.hostname
+        or parts.username is not None
+        or parts.query
+        or parts.fragment
+        or (
+            parts.scheme != "https"
+            and not (parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"})
+        )
     ):
         raise ApprovalError("Use a loopback HTTP or an HTTPS approval browser URL without credentials.")
     return url.rstrip("/")
@@ -77,9 +85,32 @@ def probe(base_url: str, *, timeout: float = PROBE_TIMEOUT) -> None:
             "MCP_APPROVAL_URL. Run 'workspace-operator doctor' to check."
         ) from None
     if "Workspace Operator" not in body:
-        raise ApprovalError(
-            f"{base_url} answers, but {url} does not look like Workspace Operator."
-        )
+        raise ApprovalError(f"{base_url} answers, but {url} does not look like Workspace Operator.")
+
+
+def source_signature(root: Optional[Path] = None) -> tuple[int, int]:
+    """Fingerprint the installed Python sources so a stale helper can reload."""
+    package = root or Path(__file__).resolve().parent
+    latest = 0
+    total = 0
+    for path in package.rglob("*.py"):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        latest = max(latest, stat.st_mtime_ns)
+        total += stat.st_size
+    return latest, total
+
+
+def _reexec_with_current_code() -> None:
+    """Replace this process with a fresh import of the current package."""
+    print("Approval watcher code changed; restarting with the new version.", flush=True)
+    os.environ[REEXEC_ENV] = "1"
+    os.execv(  # noqa: S606 - deliberate in-place restart of this helper
+        sys.executable,
+        [sys.executable, "-m", "workspace_operator", *sys.argv[1:]],
+    )
 
 
 def _state_path(store: ApprovalStore) -> Optional[Path]:
@@ -104,9 +135,7 @@ def _save_state(path: Optional[Path], opened: Mapping[str, str]) -> None:
         return
     tmp = path.with_name(path.name + ".tmp")
     try:
-        tmp.write_text(
-            json.dumps(dict(opened), indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+        tmp.write_text(json.dumps(dict(opened), indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(path)
     except OSError:
         # The state file is an optimisation; losing it must never stop a tab.
@@ -148,6 +177,7 @@ def watch(
     check: bool = True,
     print_only: bool = False,
     once: bool = False,
+    reload_on_change: bool = True,
     opener: Optional[Callable[[str], bool]] = None,
 ) -> None:
     """Open each pending request once; never approve or deny a request.
@@ -160,13 +190,18 @@ def watch(
         check: probe ``/healthz`` before watching, so a wrong port fails loudly.
         print_only: print links instead of opening a browser (headless hosts).
         once: process the queue once and return (cron, tests).
+        reload_on_change: restart this process when the package sources change,
+            so a long-running helper never keeps stale approval logic.
         opener: browser launcher; defaults to :func:`webbrowser.open`.
     """
     base = validate_url(url)
     if check:
         probe(base)
-    _claim_instance(store)
+    if os.environ.pop(REEXEC_ENV, None) != "1":
+        _claim_instance(store)
 
+    signature = source_signature() if reload_on_change and not once else None
+    next_code_check = time.monotonic() + CODE_CHECK_INTERVAL
     path = _state_path(store)
     opened: Dict[str, str] = _load_state(path)
     if not catch_up:
@@ -210,6 +245,11 @@ def watch(
             _touch(store)
             if once:
                 return
+            now = time.monotonic()
+            if signature is not None and now >= next_code_check:
+                if source_signature() != signature:
+                    _reexec_with_current_code()
+                next_code_check = now + CODE_CHECK_INTERVAL
             time.sleep(interval)
     except KeyboardInterrupt:
         return

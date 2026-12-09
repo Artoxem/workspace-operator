@@ -138,6 +138,9 @@ On the operator's desktop, **outside the container**, run
   actionable message when the page is not there. A Docker port that moved away
   from 8765 is the usual cause: pass `--url http://127.0.0.1:<published port>` or
   set `MCP_APPROVAL_URL`. `--no-check` skips the probe;
+- it fingerprints its own Python sources and replaces itself with a fresh process
+  when the code is updated. A long-running helper therefore does not keep old
+  approval logic after a pull or rebuild; the opened-request state is preserved;
 - `--print` prints the links instead of opening a browser (headless hosts) and
   `--once` processes the queue once, for a cron job.
 

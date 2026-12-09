@@ -2,18 +2,20 @@
 
 import io
 import logging
+import os
 import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from mcp.server import Server
 from starlette.testclient import TestClient
 
-from workspace_operator.approval_browser import watch
+from workspace_operator.approval_browser import REEXEC_ENV, source_signature, watch
 from workspace_operator.approvals import ApprovalError, ApprovalStore
 from workspace_operator.config import Config
 from workspace_operator.http_transport import HttpOptions, build_asgi_app
@@ -59,17 +61,13 @@ class ApprovalPageTests(unittest.TestCase):
         self.assertIn("approve", page.text.lower())
         self.assertEqual(page.headers["referrer-policy"], "no-referrer")
 
-        response = self.client.post(
-            f"/approvals/{rid}/approve", data={"k": k}, follow_redirects=False
-        )
+        response = self.client.post(f"/approvals/{rid}/approve", data={"k": k}, follow_redirects=False)
         self.assertEqual(response.status_code, 303)
         self.assertEqual(self.store.get(rid)["status"], "approved")
 
     def test_page_denies(self):
         rid = self.record["id"]
-        self.client.post(
-            f"/approvals/{rid}/deny", data={"k": self._k()}, follow_redirects=False
-        )
+        self.client.post(f"/approvals/{rid}/deny", data={"k": self._k()}, follow_redirects=False)
         self.assertEqual(self.store.get(rid)["status"], "denied")
 
     def test_page_without_secret_is_hidden(self):
@@ -80,9 +78,7 @@ class ApprovalPageTests(unittest.TestCase):
     def test_post_without_secret_is_rejected(self):
         rid = self.record["id"]
         for data in ({}, {"k": "wrong"}):
-            response = self.client.post(
-                f"/approvals/{rid}/approve", data=data, follow_redirects=False
-            )
+            response = self.client.post(f"/approvals/{rid}/approve", data=data, follow_redirects=False)
             self.assertEqual(response.status_code, 403)
         self.assertEqual(self.store.get(rid)["status"], "pending")
 
@@ -136,23 +132,44 @@ class BrowserApprovalFlowTests(unittest.TestCase):
                 self._exercise_browser_decision(folder, decision)
 
     def _exercise_browser_decision(self, folder, decision):
-        config = Config("x", "x", folder, None, "t", [], approval_dir=folder,
-                        approval_browser_wait=5, scope_routing=False, tool_profile="full")
+        config = Config(
+            "x",
+            "x",
+            folder,
+            None,
+            "t",
+            [],
+            approval_dir=folder,
+            approval_browser_wait=5,
+            scope_routing=False,
+            tool_profile="full",
+        )
         store = ApprovalStore(config)
         client_store = ApprovalStore(config)
         app = build_asgi_app(
             create_server(config, logging.getLogger(__name__)),
-            HttpOptions(tokens={"default": "t"}), "test", approval_store=store,
+            HttpOptions(tokens={"default": "t"}),
+            "test",
+            approval_store=store,
         )
         headers = {"Authorization": "Bearer t", "Accept": "application/json, text/event-stream"}
-        with mock.patch("workspace_operator.server.calendar_delete_event_handler", return_value="DELETED") as handler, \
-                mock.patch("workspace_operator.tool_router.prepare_review", return_value=(None, None)), \
-                TestClient(app, base_url="http://127.0.0.1:8765") as client, \
-                ThreadPoolExecutor() as pool:
-            call = pool.submit(client.post, "/mcp", headers=headers, json={
-                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": "calendar_delete", "arguments": {"event_id": "e1"}},
-            })
+        with (
+            mock.patch("workspace_operator.server.calendar_delete_event_handler", return_value="DELETED") as handler,
+            mock.patch("workspace_operator.tool_router.prepare_review", return_value=(None, None)),
+            TestClient(app, base_url="http://127.0.0.1:8765") as client,
+            ThreadPoolExecutor() as pool,
+        ):
+            call = pool.submit(
+                client.post,
+                "/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "calendar_delete", "arguments": {"event_id": "e1"}},
+                },
+            )
             deadline = time.monotonic() + 3
             while not (pending := client_store.list_pending()):
                 if time.monotonic() >= deadline:
@@ -165,8 +182,12 @@ class BrowserApprovalFlowTests(unittest.TestCase):
             self.assertIn("approve", page.text.lower())
             self.assertIn("deny", page.text.lower())
             handler.assert_not_called()  # Opening the page isn't consent.
-            response = client.post(f"{url.path}/{decision}", data={"k": parse_qs(url.query)["k"][0]},
-                                   headers={"Origin": "http://127.0.0.1:8765"}, follow_redirects=False)
+            response = client.post(
+                f"{url.path}/{decision}",
+                data={"k": parse_qs(url.query)["k"][0]},
+                headers={"Origin": "http://127.0.0.1:8765"},
+                follow_redirects=False,
+            )
             self.assertEqual(response.status_code, 303)
             answer = call.result(timeout=6)
             self.assertEqual(answer.status_code, 200)
@@ -179,6 +200,7 @@ class BrowserApprovalFlowTests(unittest.TestCase):
                 self.assertIn("denied", answer.text)
                 self.assertEqual(store.get(record["id"])["status"], "denied")
 
+
 class WatcherTests(unittest.TestCase):
     """The helper shows requests; catch-up, state and heartbeat keep it honest."""
 
@@ -186,7 +208,12 @@ class WatcherTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         config = Config(
-            "x", "x", self.tmp.name, None, "t", [],
+            "x",
+            "x",
+            self.tmp.name,
+            None,
+            "t",
+            [],
             approval_dir=self.tmp.name,
             approval_url="http://127.0.0.1:8765",
         )
@@ -274,12 +301,17 @@ class WatcherTests(unittest.TestCase):
     def test_print_only_does_not_open_a_browser(self):
         record = self.store.request("calendar_delete", None, {"event_id": "e1"})
         output = io.StringIO()
-        with mock.patch("workspace_operator.approval_browser.time.sleep", side_effect=KeyboardInterrupt), \
-                mock.patch("workspace_operator.approval_browser.webbrowser.open") as browser, \
-                redirect_stdout(output):
+        with (
+            mock.patch("workspace_operator.approval_browser.time.sleep", side_effect=KeyboardInterrupt),
+            mock.patch("workspace_operator.approval_browser.webbrowser.open") as browser,
+            redirect_stdout(output),
+        ):
             watch(
-                self.store, "http://127.0.0.1:8765",
-                check=False, print_only=True, once=True,
+                self.store,
+                "http://127.0.0.1:8765",
+                check=False,
+                print_only=True,
+                once=True,
             )
         browser.assert_not_called()
         self.assertIn(record["id"], output.getvalue())
@@ -287,6 +319,51 @@ class WatcherTests(unittest.TestCase):
     def test_watcher_rejects_an_insecure_remote_url(self):
         with self.assertRaises(ApprovalError):
             watch(mock.Mock(spec=ApprovalStore), "http://example.com")
+
+    def test_source_signature_changes_when_code_changes(self):
+        root = Path(self.tmp.name) / "package"
+        root.mkdir()
+        module = root / "watcher.py"
+        module.write_text("value = 1\n", encoding="utf-8")
+        before = source_signature(root)
+        module.write_text("value = 2\n", encoding="utf-8")
+        os.utime(module, ns=(before[0] + 1_000_000, before[0] + 1_000_000))
+        self.assertNotEqual(before, source_signature(root))
+
+    def test_watcher_reexecs_when_source_signature_changes(self):
+        with (
+            mock.patch(
+                "workspace_operator.approval_browser.source_signature",
+                side_effect=[(1, 10), (2, 20)],
+            ),
+            mock.patch(
+                "workspace_operator.approval_browser.time.monotonic",
+                side_effect=[0.0, 100.0],
+            ),
+            mock.patch("workspace_operator.approval_browser._reexec_with_current_code") as restart,
+            mock.patch(
+                "workspace_operator.approval_browser.time.sleep",
+                side_effect=KeyboardInterrupt,
+            ),
+        ):
+            watch(self.store, "http://127.0.0.1:8765", check=False)
+        restart.assert_called_once_with()
+
+    def test_reexec_does_not_claim_the_instance_twice(self):
+        self.store.touch_heartbeat()
+        with (
+            mock.patch.dict(os.environ, {REEXEC_ENV: "1"}),
+            mock.patch(
+                "workspace_operator.approval_browser.time.sleep",
+                side_effect=KeyboardInterrupt,
+            ),
+        ):
+            watch(
+                self.store,
+                "http://127.0.0.1:8765",
+                check=False,
+                reload_on_change=False,
+            )
 
 
 class HeartbeatDegradationTests(unittest.TestCase):
@@ -296,9 +373,14 @@ class HeartbeatDegradationTests(unittest.TestCase):
         from workspace_operator.tool_router import ToolRouter
 
         values = dict(
-            client_secrets_file="x", token_file="x", backup_dir=folder,
-            log_file=None, mcp_auth_token="t", scopes=[],
-            approval_dir=folder, approval_browser_wait=5,
+            client_secrets_file="x",
+            token_file="x",
+            backup_dir=folder,
+            log_file=None,
+            mcp_auth_token="t",
+            scopes=[],
+            approval_dir=folder,
+            approval_browser_wait=5,
             approval_helper_heartbeat=True,
         )
         values.update(overrides)
