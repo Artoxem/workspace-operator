@@ -22,7 +22,7 @@ from ..config import Config
 from ..google_clients import api_client, mcp_call
 from ..text import clean_text, parse_email_date
 from .files import conflict_message, ensure_parent, resolve_target
-from .gmail import _attachment_names, _header_map, _message_body
+from .gmail import _attachment_names, _header_map, _mcp_recipients, _message_body
 
 BODY_PREVIEW = 900
 THREAD_BODY_LIMIT = 1200
@@ -46,9 +46,7 @@ def _addresses(value: Optional[str]) -> List[str]:
     return [address for _, address in getaddresses([value]) if address]
 
 
-def reply_recipients(
-    headers: Dict[str, str], self_email: str, reply_all: bool = False
-) -> str:
+def reply_recipients(headers: Dict[str, str], self_email: str, reply_all: bool = False) -> str:
     """Pick reply recipients: sender only, or sender + To/Cc without yourself."""
     self_address = (self_email or "").strip().lower()
     candidates: List[str] = _addresses(headers.get("From"))
@@ -73,9 +71,7 @@ def reply_reference(headers: Dict[str, str]) -> str:
     return " ".join(parts)
 
 
-def match_attachment(
-    attachments: List[Dict[str, Any]], filename: Optional[str] = None
-) -> Optional[Dict[str, Any]]:
+def match_attachment(attachments: List[Dict[str, Any]], filename: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Find an attachment by exact name, case-insensitively, then by substring."""
     if not attachments:
         return None
@@ -102,7 +98,7 @@ def attachment_catalog(attachments: List[Dict[str, Any]]) -> str:
 
 
 def _service(config: Config):
-    return api_client(config, 'gmail', 'v1')
+    return api_client(config, "gmail", "v1")
 
 
 def gmail_get_attachment_handler(
@@ -116,9 +112,7 @@ def gmail_get_attachment_handler(
 ) -> str:
     try:
         service = _service(config)
-        message = (
-            service.users().messages().get(userId="me", id=message_id, format="full").execute()
-        )
+        message = service.users().messages().get(userId="me", id=message_id, format="full").execute()
         attachments = _attachments(message.get("payload", {}))
 
         if not attachments:
@@ -126,9 +120,7 @@ def gmail_get_attachment_handler(
 
         selected = None
         if attachment_id:
-            selected = next(
-                (item for item in attachments if item["attachment_id"] == attachment_id), None
-            )
+            selected = next((item for item in attachments if item["attachment_id"] == attachment_id), None)
         else:
             selected = match_attachment(attachments, filename)
 
@@ -155,10 +147,7 @@ def gmail_get_attachment_handler(
         target.write_bytes(payload)
 
         logger.info("Attachment saved: %s → %s", selected["filename"], target)
-        return (
-            f"Saved {target} ({len(payload):,} bytes) from '{selected['filename']}' "
-            f"({selected['mime_type']})."
-        )
+        return f"Saved {target} ({len(payload):,} bytes) from '{selected['filename']}' ({selected['mime_type']})."
     except Exception as e:
         return f"Error downloading attachment: {str(e)}"
 
@@ -181,25 +170,20 @@ def _format_mcp_thread(thread: dict, thread_id: str, include_body: bool) -> str:
     if not messages:
         return f"Thread {thread_id} has no messages."
 
-    subject = next(
-        (
-            clean_text(message.get("subject"), single_line=True)
-            for message in messages
-            if message.get("subject")
-        ),
-        "",
-    ) or "(no subject)"
+    subject = (
+        next(
+            (clean_text(message.get("subject"), single_line=True) for message in messages if message.get("subject")),
+            "",
+        )
+        or "(no subject)"
+    )
     lines = [
         f"Thread: {subject}",
         f"ID: {thread_id} | messages: {len(messages)}",
         "",
     ]
     for index, message in enumerate(messages, start=1):
-        labels = [
-            str(label)
-            for label in message.get("labelIds") or []
-            if str(label) != "UNREAD"
-        ]
+        labels = [str(label) for label in message.get("labelIds") or [] if str(label) != "UNREAD"]
         attachments = _mcp_attachment_names(message)
         snippet = clean_text(message.get("snippet", ""), limit=200)
         lines.append(
@@ -215,9 +199,7 @@ def _format_mcp_thread(thread: dict, thread_id: str, include_body: bool) -> str:
         if include_body:
             if body:
                 lines.append("   ---")
-                lines.extend(
-                    f"   {line}" for line in body[:THREAD_BODY_LIMIT].splitlines()
-                )
+                lines.extend(f"   {line}" for line in body[:THREAD_BODY_LIMIT].splitlines())
         elif snippet:
             lines.append(f"   {snippet}")
         lines.append("")
@@ -258,12 +240,7 @@ def gmail_get_thread_handler(
 
         service = _service(config)
         if not thread_id:
-            stub = (
-                service.users()
-                .messages()
-                .get(userId="me", id=message_id, format="minimal")
-                .execute()
-            )
+            stub = service.users().messages().get(userId="me", id=message_id, format="minimal").execute()
             thread_id = stub.get("threadId")
 
         thread = service.users().threads().get(userId="me", id=thread_id).execute()
@@ -320,6 +297,49 @@ def gmail_reply_handler(
         if not body_text or not body_text.strip():
             return "Error: body_text is required."
 
+        if config.google_backend == "mcp":
+            if draft_mode:
+                if reply_all:
+                    return (
+                        "Error: Google Gmail MCP create_draft cannot expand reply-all "
+                        "recipients. Use draft_mode=False for a confirmed reply-all, "
+                        "or reply_all=False for a sender-only draft."
+                    )
+                draft = mcp_call(
+                    config,
+                    "gmail",
+                    "create_draft",
+                    {"replyToMessageId": message_id, "body": body_text},
+                    logger=logger,
+                )
+                recipients = _mcp_recipients(draft.get("toRecipients"))
+                subject = clean_text(draft.get("subject"), single_line=True)
+                logger.info("Reply draft created: %s (thread %s)", draft.get("id"), draft.get("threadId"))
+                lines = [f"Draft reply created (Draft ID: {draft.get('id')}, thread: {draft.get('threadId')})."]
+                if recipients:
+                    lines.append(f"To: {recipients}")
+                if subject:
+                    lines.append(f"Subject: {subject}")
+                lines.extend(["", "Saved as a draft — nothing was sent."])
+                return "\n".join(lines)
+
+            sent = mcp_call(
+                config,
+                "gmail",
+                "reply",
+                {"messageId": message_id, "body": body_text, "replyAll": reply_all},
+                logger=logger,
+            )
+            recipients = _mcp_recipients(sent.get("toRecipients"))
+            subject = clean_text(sent.get("subject"), single_line=True)
+            logger.info("Reply sent: %s (thread %s)", sent.get("id"), sent.get("threadId"))
+            lines = [f"Reply sent (Message ID: {sent.get('id')}, thread: {sent.get('threadId')})."]
+            if recipients:
+                lines.append(f"To: {recipients}")
+            if subject:
+                lines.append(f"Subject: {subject}")
+            return "\n".join(lines)
+
         service = _service(config)
         original = (
             service.users()
@@ -363,12 +383,7 @@ def gmail_reply_handler(
             payload["threadId"] = thread_id
 
         if draft_mode:
-            draft = (
-                service.users()
-                .drafts()
-                .create(userId="me", body={"message": payload})
-                .execute()
-            )
+            draft = service.users().drafts().create(userId="me", body={"message": payload}).execute()
             logger.info("Reply draft created: %s (thread %s)", draft.get("id"), thread_id)
             return (
                 f"Draft reply created (Draft ID: {draft.get('id')}, thread: {thread_id}).\n"

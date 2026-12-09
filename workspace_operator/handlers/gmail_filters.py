@@ -8,7 +8,7 @@ from ..google_clients import api_client, mcp_call
 
 
 def _gmail(config: Config):
-    return api_client(config, 'gmail', 'v1')
+    return api_client(config, "gmail", "v1")
 
 
 def list_filters_handler(config: Config, logger: logging.Logger) -> str:
@@ -25,12 +25,8 @@ def list_filters_handler(config: Config, logger: logging.Logger) -> str:
         for item in filters:
             criteria = item.get("criteria") or {}
             action = item.get("action") or {}
-            conditions = ", ".join(
-                f"{key}={value}" for key, value in criteria.items() if value
-            ) or "—"
-            changes = ", ".join(
-                f"{key}={value}" for key, value in action.items() if value
-            ) or "—"
+            conditions = ", ".join(f"{key}={value}" for key, value in criteria.items() if value) or "—"
+            changes = ", ".join(f"{key}={value}" for key, value in action.items() if value) or "—"
             lines.append(f"- {item.get('id')} · if {conditions} → {changes}")
         return "\n".join(lines)
     except Exception as e:
@@ -65,6 +61,17 @@ def create_filter_handler(
         if not action:
             return "Error: pass add_labels and/or remove_labels."
 
+        if config.google_backend == "mcp":
+            created = mcp_call(
+                config,
+                "gmail",
+                "create_filter",
+                {"criteria": criteria, "action": action},
+                logger=logger,
+            )
+            logger.info("Gmail filter created: %s", created.get("id"))
+            return f"Filter created (ID: {created.get('id')})\nCriteria: {criteria}\nAction: {action}"
+
         created = (
             _gmail(config)
             .users()
@@ -74,9 +81,6 @@ def create_filter_handler(
             .execute()
         )
         logger.info("Gmail filter created: %s", created.get("id"))
-        return (
-            f"Filter created (ID: {created.get('id')})\n"
-            f"Criteria: {criteria}\nAction: {action}"
-        )
+        return f"Filter created (ID: {created.get('id')})\nCriteria: {criteria}\nAction: {action}"
     except Exception as e:
         return f"Error creating filter: {str(e)}"

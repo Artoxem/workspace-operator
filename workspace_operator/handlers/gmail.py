@@ -88,15 +88,43 @@ def send_email_handler(
         if not validate_email(to):
             return f"Error: Invalid email format: {to}"
 
-        service = api_client(config, 'gmail', 'v1')
+        if config.google_backend == "mcp":
+            if draft_mode:
+                created_draft = mcp_call(
+                    config,
+                    "gmail",
+                    "create_draft",
+                    {"to": [to], "subject": subject, "body": body_text},
+                    logger=logger,
+                )
+                draft_id = created_draft["id"]
+                logger.info("Email draft created: %s to %s", draft_id, to)
+                return (
+                    f"📝 EMAIL DRAFT CREATED (ID: {draft_id})\n\n"
+                    f"To: {to}\n"
+                    f"Subject: {subject}\n"
+                    f"Body: {body_text[:100]}{'...' if len(body_text) > 100 else ''}\n\n"
+                    "⚠️ Email saved as DRAFT, not sent yet.\n\n"
+                    "To send: send_email(..., draft_mode=False)\n"
+                    f"Or send draft: send_draft(draft_id='{draft_id}')"
+                )
+            sent_message = mcp_call(
+                config,
+                "gmail",
+                "send_message",
+                {"to": [to], "subject": subject, "body": body_text},
+                logger=logger,
+            )
+            logger.info("Email sent: %s to %s", sent_message["id"], to)
+            return f"✅ Email sent. Message Id: {sent_message['id']}"
+
+        service = api_client(config, "gmail", "v1")
         message = _create_message(to, subject, body_text)
 
         # Safe by default: create draft unless explicitly disabled
         if draft_mode:
             draft = {"message": message}
-            created_draft = (
-                service.users().drafts().create(userId="me", body=draft).execute()
-            )
+            created_draft = service.users().drafts().create(userId="me", body=draft).execute()
             draft_id = created_draft["id"]
 
             logger.info("Email draft created: %s to %s", draft_id, to)
@@ -110,9 +138,7 @@ def send_email_handler(
                 f"Or send draft: send_draft(draft_id='{draft_id}')"
             )
 
-        sent_message = (
-            service.users().messages().send(userId="me", body=message).execute()
-        )
+        sent_message = service.users().messages().send(userId="me", body=message).execute()
         logger.info("Email sent: %s to %s", sent_message["id"], to)
         return f"✅ Email sent. Message Id: {sent_message['id']}"
 
@@ -124,14 +150,20 @@ def send_email_handler(
 def send_draft_handler(config: Config, logger: logging.Logger, draft_id: str) -> str:
     """Send an existing draft."""
     try:
-        service = api_client(config, 'gmail', 'v1')
+        if config.google_backend == "mcp":
+            sent_message = mcp_call(
+                config,
+                "gmail",
+                "send_message",
+                {"draftId": draft_id},
+                logger=logger,
+            )
+            logger.info("Draft sent: %s", draft_id)
+            return f"✅ Draft sent successfully. Message Id: {sent_message['id']}"
 
-        sent_message = (
-            service.users()
-            .drafts()
-            .send(userId="me", body={"id": draft_id})
-            .execute()
-        )
+        service = api_client(config, "gmail", "v1")
+
+        sent_message = service.users().drafts().send(userId="me", body={"id": draft_id}).execute()
 
         logger.info("Draft sent: %s", draft_id)
         return f"✅ Draft sent successfully. Message Id: {sent_message['id']}"
@@ -144,7 +176,7 @@ def send_draft_handler(config: Config, logger: logging.Logger, draft_id: str) ->
 def get_gmail_profile_handler(config: Config, logger: logging.Logger) -> str:
     """Get the authenticated Gmail address (profile)."""
     try:
-        service = api_client(config, 'gmail', 'v1')
+        service = api_client(config, "gmail", "v1")
         profile = service.users().getProfile(userId="me").execute()
         email_address = profile.get("emailAddress", "Unknown")
         logger.info("Gmail profile accessed: %s", email_address)
@@ -154,17 +186,23 @@ def get_gmail_profile_handler(config: Config, logger: logging.Logger) -> str:
         return f"Error getting Gmail profile: {str(e)}"
 
 
-def create_draft_handler(
-    config: Config, logger: logging.Logger, to: str, subject: str, body_text: str
-) -> str:
+def create_draft_handler(config: Config, logger: logging.Logger, to: str, subject: str, body_text: str) -> str:
     try:
-        service = api_client(config, 'gmail', 'v1')
+        if config.google_backend == "mcp":
+            created_draft = mcp_call(
+                config,
+                "gmail",
+                "create_draft",
+                {"to": [to], "subject": subject, "body": body_text},
+                logger=logger,
+            )
+            return f"Draft created. Draft Id: {created_draft['id']}"
+
+        service = api_client(config, "gmail", "v1")
 
         message = _create_message(to, subject, body_text)
         draft = {"message": message}
-        created_draft = (
-            service.users().drafts().create(userId="me", body=draft).execute()
-        )
+        created_draft = service.users().drafts().create(userId="me", body=draft).execute()
 
         return f"Draft created. Draft Id: {created_draft['id']}"
     except Exception as e:
@@ -175,15 +213,10 @@ def list_emails_handler(
     config: Config, logger: logging.Logger, max_results: int = 10, query: Optional[str] = None
 ) -> str:
     try:
-        service = api_client(config, 'gmail', 'v1')
+        service = api_client(config, "gmail", "v1")
 
         q = query if query else ""
-        results = (
-            service.users()
-            .messages()
-            .list(userId="me", maxResults=max_results, q=q)
-            .execute()
-        )
+        results = service.users().messages().list(userId="me", maxResults=max_results, q=q).execute()
         messages = results.get("messages", [])
 
         if not messages:
@@ -208,9 +241,7 @@ def list_emails_handler(
                 f"{index}. {parse_email_date(headers.get('Date'))} | "
                 f"{clean_text(headers.get('From'), single_line=True)} | "
                 f"{clean_text(headers.get('Subject'), single_line=True) or '(no subject)'}\n"
-                f"   ID: {msg['id']}"
-                + (f" | {snippet}" if snippet else "")
-                + "\n"
+                f"   ID: {msg['id']}" + (f" | {snippet}" if snippet else "") + "\n"
             )
 
         return output
@@ -253,8 +284,7 @@ def _format_mcp_message(message: dict) -> str:
         f"To: {_mcp_recipients(message.get('toRecipients'))}",
         f"Date: {parse_email_date(message.get('date'))}",
         f"Subject: {clean_text(message.get('subject'), single_line=True) or '(no subject)'}",
-        f"Status: {'unread' if unread else 'read'}"
-        + (f" | labels: {', '.join(labels)}" if labels else ""),
+        f"Status: {'unread' if unread else 'read'}" + (f" | labels: {', '.join(labels)}" if labels else ""),
         f"Attachments: {', '.join(_mcp_attachment_names(message)) or 'none'}",
         "",
         body or "(no readable text body)",
@@ -274,14 +304,9 @@ def read_email_handler(config: Config, logger: logging.Logger, message_id: str) 
             )
             return _format_mcp_message(message)
 
-        service = api_client(config, 'gmail', 'v1')
+        service = api_client(config, "gmail", "v1")
 
-        message = (
-            service.users()
-            .messages()
-            .get(userId="me", id=message_id, format="full")
-            .execute()
-        )
+        message = service.users().messages().get(userId="me", id=message_id, format="full").execute()
 
         payload = message.get("payload", {})
         headers = _header_map(payload)
@@ -295,8 +320,7 @@ def read_email_handler(config: Config, logger: logging.Logger, message_id: str) 
             f"To: {clean_text(headers.get('To'), single_line=True)}",
             f"Date: {clean_text(headers.get('Date'), single_line=True)}",
             f"Subject: {clean_text(headers.get('Subject'), single_line=True) or '(no subject)'}",
-            f"Status: {'unread' if unread else 'read'}"
-            + (f" | labels: {', '.join(labels)}" if labels else ""),
+            f"Status: {'unread' if unread else 'read'}" + (f" | labels: {', '.join(labels)}" if labels else ""),
             f"Attachments: {', '.join(attachments) if attachments else 'none'}",
             "",
             body or "(no readable text body)",
@@ -307,21 +331,33 @@ def read_email_handler(config: Config, logger: logging.Logger, message_id: str) 
         return f"Error reading email: {str(e)}"
 
 
-def delete_email_handler(
-    config: Config, logger: logging.Logger, message_id: str, confirm: bool = False
-) -> str:
+def delete_email_handler(config: Config, logger: logging.Logger, message_id: str, confirm: bool = False) -> str:
     """Move one email to Trash with confirmation (recoverable 30 days)."""
     try:
-        service = api_client(config, 'gmail', 'v1')
+        if config.google_backend == "mcp":
+            if not confirm:
+                logger.warning("Delete email attempted without confirm: %s", message_id)
+                return (
+                    "⚠️ CONFIRMATION REQUIRED\n\n"
+                    f"This will move email {message_id} to Trash (recoverable for 30 days).\n"
+                    "Google may also ask for confirmation in the browser.\n\n"
+                    "⚠️ To proceed, call this tool again with confirm=True"
+                )
+            mcp_call(
+                config,
+                "gmail",
+                "trash_message",
+                {"messageId": message_id},
+                logger=logger,
+            )
+            logger.info("Email moved to trash: %s", message_id)
+            return f"✅ Email {message_id} moved to Trash. Recoverable in Gmail for 30 days."
+
+        service = api_client(config, "gmail", "v1")
 
         # Provide a preview before destructive action
         try:
-            msg = (
-                service.users()
-                .messages()
-                .get(userId="me", id=message_id, format="minimal")
-                .execute()
-            )
+            msg = service.users().messages().get(userId="me", id=message_id, format="minimal").execute()
             snippet = clean_text(msg.get("snippet", "No preview available"), limit=120)
         except Exception:
             snippet = "Unable to load preview"
@@ -337,16 +373,11 @@ def delete_email_handler(
 
         service.users().messages().trash(userId="me", id=message_id).execute()
         logger.info("Email moved to trash: %s", message_id)
-        return (
-            f"✅ Email {message_id} moved to Trash. "
-            "Recoverable in Gmail for 30 days."
-        )
+        return f"✅ Email {message_id} moved to Trash. Recoverable in Gmail for 30 days."
 
     except Exception as e:
         logger.error("Error moving email to trash %s: %s", message_id, str(e))
         return f"Error moving email to trash: {str(e)}"
-
-
 
 
 def gmail_search_and_summarize_handler(
@@ -354,17 +385,12 @@ def gmail_search_and_summarize_handler(
 ) -> str:
     """Search Gmail and return a brief summary."""
     try:
-        service = api_client(config, 'gmail', 'v1')
+        service = api_client(config, "gmail", "v1")
 
         if not query:
             return "Error: Query is required."
 
-        results = (
-            service.users()
-            .messages()
-            .list(userId="me", maxResults=min(max_results, 100), q=query)
-            .execute()
-        )
+        results = service.users().messages().list(userId="me", maxResults=min(max_results, 100), q=query).execute()
         messages = results.get("messages", [])
 
         if not messages:
@@ -383,10 +409,7 @@ def gmail_search_and_summarize_handler(
                 )
                 .execute()
             )
-            headers = {
-                h["name"]: h["value"]
-                for h in full.get("payload", {}).get("headers", [])
-            }
+            headers = {h["name"]: h["value"] for h in full.get("payload", {}).get("headers", [])}
             summary_lines.append(
                 f"- {parse_email_date(headers.get('Date'))} | "
                 f"{clean_text(headers.get('From'))} | "
@@ -402,9 +425,7 @@ def gmail_search_and_summarize_handler(
         return f"Error searching Gmail: {str(e)}"
 
 
-def gmail_archive_handler(
-    config: Config, logger: logging.Logger, message_id: str, confirm: bool = False
-) -> str:
+def gmail_archive_handler(config: Config, logger: logging.Logger, message_id: str, confirm: bool = False) -> str:
     """Archive a Gmail message (remove INBOX label)."""
     try:
         if not confirm:
@@ -414,17 +435,48 @@ def gmail_archive_handler(
                 "To proceed, call again with confirm=True."
             )
 
-        service = api_client(config, 'gmail', 'v1')
+        if config.google_backend == "mcp":
+            mcp_call(
+                config,
+                "gmail",
+                "update_message_labels",
+                {"messageId": message_id, "removeLabelIds": ["INBOX"]},
+                logger=logger,
+            )
+            logger.info("Gmail archived: %s", message_id)
+            return f"✅ Message archived: {message_id}"
 
-        service.users().messages().modify(
-            userId="me", id=message_id, body={"removeLabelIds": ["INBOX"]}
-        ).execute()
+        service = api_client(config, "gmail", "v1")
+
+        service.users().messages().modify(userId="me", id=message_id, body={"removeLabelIds": ["INBOX"]}).execute()
 
         logger.info("Gmail archived: %s", message_id)
         return f"✅ Message archived: {message_id}"
     except Exception as e:
         logger.error("Error archiving message: %s", str(e))
         return f"Error archiving message: {str(e)}"
+
+
+def _get_or_create_label_id_mcp(
+    config: Config,
+    logger: logging.Logger,
+    label_name: str,
+    create_if_missing: bool = True,
+):
+    labels = mcp_call(config, "gmail", "list_labels", {}, logger=logger).get("labels", [])
+    for label in labels:
+        if label.get("name") == label_name:
+            return label.get("labelId")
+    if not create_if_missing:
+        return None
+    created = mcp_call(
+        config,
+        "gmail",
+        "create_label",
+        {"displayName": label_name},
+        logger=logger,
+    )
+    return created.get("labelId")
 
 
 def _get_or_create_label_id(service, label_name: str, create_if_missing: bool = True):
@@ -465,16 +517,48 @@ def gmail_label_apply_handler(
         if not label_name:
             return "Error: label_name is required."
 
-        service = api_client(config, 'gmail', 'v1')
+        if config.google_backend == "mcp":
+            label_id = _get_or_create_label_id_mcp(config, logger, label_name, create_if_missing)
+            if not label_id:
+                return f"Error: Label not found: {label_name}"
+
+            if dry_run:
+                preview_ids = message_ids[:10]
+                logger.info("Gmail label dry-run: %s count=%s", label_name, len(message_ids))
+                return (
+                    f"🔍 DRY RUN: Would apply label '{label_name}' to "
+                    f"{len(message_ids)} message(s).\n"
+                    f"Sample IDs: {', '.join(preview_ids)}\n"
+                    "To apply, call again with dry_run=False."
+                )
+
+            applied = 0
+            for mid in message_ids:
+                try:
+                    mcp_call(
+                        config,
+                        "gmail",
+                        "label_message",
+                        {"messageId": str(mid), "labelIds": [label_id]},
+                        logger=logger,
+                    )
+                except Exception as exc:
+                    return (
+                        f"Applied label '{label_name}' to {applied} of "
+                        f"{len(message_ids)} message(s), then stopped: {exc}"
+                    )
+                applied += 1
+            logger.info("Gmail label applied: %s count=%s", label_name, applied)
+            return f"✅ Label '{label_name}' applied to {applied} message(s)."
+
+        service = api_client(config, "gmail", "v1")
         label_id = _get_or_create_label_id(service, label_name, create_if_missing)
         if not label_id:
             return f"Error: Label not found: {label_name}"
 
         if dry_run:
             preview_ids = message_ids[:10]
-            logger.info(
-                "Gmail label dry-run: %s count=%s", label_name, len(message_ids)
-            )
+            logger.info("Gmail label dry-run: %s count=%s", label_name, len(message_ids))
             return (
                 f"🔍 DRY RUN: Would apply label '{label_name}' to "
                 f"{len(message_ids)} message(s).\n"
@@ -483,9 +567,7 @@ def gmail_label_apply_handler(
             )
 
         for mid in message_ids:
-            service.users().messages().modify(
-                userId="me", id=mid, body={"addLabelIds": [label_id]}
-            ).execute()
+            service.users().messages().modify(userId="me", id=mid, body={"addLabelIds": [label_id]}).execute()
 
         logger.info("Gmail label applied: %s count=%s", label_name, len(message_ids))
         return f"✅ Label '{label_name}' applied to {len(message_ids)} message(s)."
@@ -494,9 +576,7 @@ def gmail_label_apply_handler(
         return f"Error applying label: {str(e)}"
 
 
-def _create_message_with_attachments(
-    to: str, subject: str, body_text: str, attachments: List[str]
-) -> dict:
+def _create_message_with_attachments(to: str, subject: str, body_text: str, attachments: List[str]) -> dict:
     message = MIMEMultipart()
     message["to"] = to
     message["subject"] = subject
@@ -513,9 +593,7 @@ def _create_message_with_attachments(
         part = MIMEBase("application", "octet-stream")
         part.set_payload(path.read_bytes())
         encoders.encode_base64(part)
-        part.add_header(
-            "Content-Disposition", f'attachment; filename="{path.name}"'
-        )
+        part.add_header("Content-Disposition", f'attachment; filename="{path.name}"')
         message.attach(part)
 
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
@@ -539,13 +617,11 @@ def send_with_attachments_handler(
             return "Error: attachments must list at least one local file."
 
         message = _create_message_with_attachments(to, subject, body_text, attachments)
-        service = api_client(config, 'gmail', 'v1')
+        service = api_client(config, "gmail", "v1")
         names = ", ".join(Path(item).name for item in attachments)
 
         if draft_mode:
-            draft = service.users().drafts().create(
-                userId="me", body={"message": message}
-            ).execute()
+            draft = service.users().drafts().create(userId="me", body={"message": message}).execute()
             return (
                 f"EMAIL DRAFT CREATED (ID: {draft['id']})\n\n"
                 f"To: {to}\nSubject: {subject}\nAttachments: {names}\n\n"

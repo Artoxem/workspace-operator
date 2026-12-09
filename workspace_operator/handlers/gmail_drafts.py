@@ -3,34 +3,45 @@
 import logging
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 from ..text import clean_text
-from .gmail import _create_message
+from .gmail import _create_message, _mcp_recipients
 
 
 def _gmail(config: Config):
-    return api_client(config, 'gmail', 'v1')
+    return api_client(config, "gmail", "v1")
 
 
 def _headers(message: dict) -> dict:
     payload = message.get("payload") or {}
-    return {
-        header.get("name", "").lower(): header.get("value", "")
-        for header in payload.get("headers", [])
-    }
+    return {header.get("name", "").lower(): header.get("value", "") for header in payload.get("headers", [])}
 
 
-def list_drafts_handler(
-    config: Config, logger: logging.Logger, limit: int = 10
-) -> str:
+def list_drafts_handler(config: Config, logger: logging.Logger, limit: int = 10) -> str:
     try:
+        if config.google_backend == "mcp":
+            result = mcp_call(
+                config,
+                "gmail",
+                "list_drafts",
+                {
+                    "pageSize": max(1, min(limit, 50)),
+                    "view": "DRAFT_VIEW_FULL",
+                },
+                logger=logger,
+            )
+            drafts = result.get("drafts", [])
+            if not drafts:
+                return "No drafts."
+            lines = [f"Drafts ({len(drafts)}):"]
+            for draft in drafts:
+                recipients = _mcp_recipients(draft.get("toRecipients")) or "—"
+                subject = clean_text(draft.get("subject", "—"))
+                lines.append(f"- {draft.get('id')} · to: {recipients} · subject: {subject}")
+            return "\n".join(lines)
+
         service = _gmail(config)
-        result = (
-            service.users()
-            .drafts()
-            .list(userId="me", maxResults=max(1, min(limit, 50)))
-            .execute()
-        )
+        result = service.users().drafts().list(userId="me", maxResults=max(1, min(limit, 50))).execute()
         drafts = result.get("drafts", [])
         if not drafts:
             return "No drafts."
@@ -62,12 +73,16 @@ def list_drafts_handler(
         return f"Error listing drafts: {str(e)}"
 
 
-def delete_draft_handler(
-    config: Config, logger: logging.Logger, draft_id: str, confirm: bool = False
-) -> str:
+def delete_draft_handler(config: Config, logger: logging.Logger, draft_id: str, confirm: bool = False) -> str:
     try:
         if not draft_id:
             return "Error: draft_id is required."
+        if config.google_backend == "mcp":
+            return (
+                "Error deleting draft: Google Gmail MCP does not provide delete_draft. "
+                "Delete it in Gmail or use google_backend=rest only for an eligible "
+                "internal legacy deployment."
+            )
         if not confirm:
             return (
                 "CONFIRMATION REQUIRED\n\n"
@@ -95,19 +110,31 @@ def update_draft_handler(
             return "Error: draft_id is required."
         if not to or not subject:
             return "Error: to and subject are required."
+        if config.google_backend == "mcp":
+            if not body_text:
+                return (
+                    "Error updating draft: Google Gmail MCP preserves the existing body "
+                    "when body is empty; clearing a draft body requires the internal "
+                    "legacy backend or Gmail's editor."
+                )
+            updated = mcp_call(
+                config,
+                "gmail",
+                "update_draft",
+                {
+                    "draftId": draft_id,
+                    "to": [to],
+                    "subject": subject,
+                    "body": body_text,
+                },
+                logger=logger,
+            )
+            logger.info("Draft updated: %s", draft_id)
+            return f"Draft {updated.get('id')} updated.\nTo: {to}\nSubject: {subject}"
 
         message = _create_message(to, subject, body_text)
-        updated = (
-            _gmail(config)
-            .users()
-            .drafts()
-            .update(userId="me", id=draft_id, body={"message": message})
-            .execute()
-        )
+        updated = _gmail(config).users().drafts().update(userId="me", id=draft_id, body={"message": message}).execute()
         logger.info("Draft updated: %s", draft_id)
-        return (
-            f"Draft {updated.get('id')} updated.\n"
-            f"To: {to}\nSubject: {subject}"
-        )
+        return f"Draft {updated.get('id')} updated.\nTo: {to}\nSubject: {subject}"
     except Exception as e:
         return f"Error updating draft: {str(e)}"
