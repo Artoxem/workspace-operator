@@ -11,7 +11,7 @@ shows 19; choose a narrower or wider surface for each client.
 | `core` (default) | 19 | everyday reads/writes, recoverable Trash, bulk plan/run/status | inbox and document work |
 | `read-write` | 30 | writes without destructive actions | automation that must not delete or overwrite |
 | `full` | 38 | formatting, destructive edits, Forms, Postmaster, Script | power users and admins |
-| `external` | 20 | Google MCP-compatible tools only; REST-only actions and tools removed; requires `google_backend: mcp` | public/external MCP deployments |
+| `external` | 21 | Google MCP-compatible tools only; REST-only actions and tools removed; requires `google_backend: mcp` | public/external MCP deployments |
 
 `core` excludes `docs_edit`, `sheets_format`, `sheets_structure`,
 `sheets_delete`, `sheets_data`, `gmail_settings`, `calendar_delete`,

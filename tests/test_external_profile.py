@@ -30,7 +30,6 @@ def test_external_profile_hides_rest_only_tools():
         "bulk_run",
         "workspace_search",
         "digest",
-        "compare_tables",
         "drive_permissions",
         "gmail_delete",
     ):
@@ -69,6 +68,7 @@ def test_external_profile_keeps_mcp_write_tools():
         "gmail_write",
         "calendar_write",
         "tasks_write",
+        "compare_tables",
     ):
         assert surface.get(name) is not None
 

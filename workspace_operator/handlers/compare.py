@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from ..config import Config
-from ..google_clients import api_client
 from ..text import clean_text
 from .doc_tables import create_document_with_blocks
+from .sheets import get_spreadsheet_content, get_values
 
 MAX_DIFF_ROWS = 400
 DEFAULT_KEY = "1"
@@ -51,9 +51,7 @@ def diff_tables(
     width = max(max(len(row) for row in a), max(len(row) for row in b))
     names_a = [clean_text(cell) for cell in a[0]] if header else []
     names_b = [clean_text(cell) for cell in b[0]] if header else []
-    header_names = (names_a or names_b) + [
-        f"column {index + 1}" for index in range(width)
-    ]
+    header_names = (names_a or names_b) + [f"column {index + 1}" for index in range(width)]
     header_names = header_names[:width]
 
     key_index = _resolve_key(header_names, key_column, width)
@@ -136,8 +134,7 @@ def render_diff(diff: Dict[str, Any], limit: int = MAX_DIFF_ROWS) -> str:
         lines.append("- none")
     for entry in diff["changed"][:limit]:
         details = "; ".join(
-            f"{change['column']}: {change['before']} → {change['after']}"
-            for change in entry["changes"][:5]
+            f"{change['column']}: {change['before']} → {change['after']}" for change in entry["changes"][:5]
         )
         if len(entry["changes"]) > 5:
             details += f"; +{len(entry['changes']) - 5} more"
@@ -148,22 +145,17 @@ def render_diff(diff: Dict[str, Any], limit: int = MAX_DIFF_ROWS) -> str:
     return "\n".join(lines)
 
 
-def _read_range(service, spreadsheet_id: str, range_name: Optional[str]) -> List[List[str]]:
+def _read_range(
+    config: Config,
+    logger: logging.Logger,
+    spreadsheet_id: str,
+    range_name: Optional[str],
+) -> List[List[str]]:
     target = range_name
     if not target:
-        meta = (
-            service.spreadsheets()
-            .get(spreadsheetId=spreadsheet_id, fields="sheets(properties(title))")
-            .execute()
-        )
+        meta = get_spreadsheet_content(config, logger, spreadsheet_id)
         target = meta["sheets"][0]["properties"]["title"]
-    return (
-        service.spreadsheets()
-        .values()
-        .get(spreadsheetId=spreadsheet_id, range=target)
-        .execute()
-        .get("values", [])
-    )
+    return get_values(config, logger, spreadsheet_id, target).get("values", [])
 
 
 def compare_tables_handler(
@@ -186,20 +178,15 @@ def compare_tables_handler(
         if mode not in {"text", "doc"}:
             return "Error: output must be 'text' or 'doc'."
 
-        sheets = api_client(config, 'sheets', 'v4')
-
-        rows_a = _read_range(sheets, spreadsheet_id, range_a)
-        rows_b = _read_range(sheets, other_spreadsheet_id or spreadsheet_id, range_b)
+        rows_a = _read_range(config, logger, spreadsheet_id, range_a)
+        rows_b = _read_range(config, logger, other_spreadsheet_id or spreadsheet_id, range_b)
         if not rows_a or not rows_b:
             return "Error: one of the ranges is empty — nothing to compare."
 
         diff = diff_tables(rows_a, rows_b, key_column=key_column, header=header)
         content = render_diff(diff)
 
-        stats = (
-            f"added {len(diff['added'])}, removed {len(diff['removed'])}, "
-            f"changed {len(diff['changed'])}"
-        )
+        stats = f"added {len(diff['added'])}, removed {len(diff['removed'])}, changed {len(diff['changed'])}"
         if mode == "text":
             logger.info("Tables compared: sheet=%s %s", spreadsheet_id, stats)
             return content
@@ -211,9 +198,7 @@ def compare_tables_handler(
         changed_rows = [["Key", "Column", "Before", "After"]]
         for entry in diff["changed"][:MAX_DIFF_ROWS]:
             for change in entry["changes"]:
-                changed_rows.append(
-                    [entry["key"], change["column"], change["before"], change["after"]]
-                )
+                changed_rows.append([entry["key"], change["column"], change["before"], change["after"]])
 
         blocks = [
             (

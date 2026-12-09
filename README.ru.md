@@ -273,7 +273,7 @@ tool_profile: "core"            # core | full | read-write | read-only
 | `full` | 38 | форматирование, destructive, Forms, Postmaster, Script |
 | `read-write` | 30 | автоматизация без destructive |
 | `read-only` | 17 | разведка, демо, общие машины, недоверенные агенты |
-| `external` | 20 | публичная MCP-поверхность; REST-only tools/actions скрыты; требует `google_backend: mcp` |
+| `external` | 21 | публичная MCP-поверхность; REST-only tools/actions скрыты; требует `google_backend: mcp` |
 
 ```yaml
 tool_profile: "core"

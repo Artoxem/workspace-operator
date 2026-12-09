@@ -277,7 +277,7 @@ callable. It complements OAuth scopes (what Google allows) and client permission
 | `full` | 38 | formatting, destructive edits, Forms, Postmaster, Script |
 | `read-write` | 30 | automation without destructive actions |
 | `read-only` | 17 | exploration, demos, shared machines, untrusted agents |
-| `external` | 20 | public MCP surface; REST-only tools/actions hidden; requires `google_backend: mcp` |
+| `external` | 21 | public MCP surface; REST-only tools/actions hidden; requires `google_backend: mcp` |
 
 ```yaml
 tool_profile: "core"

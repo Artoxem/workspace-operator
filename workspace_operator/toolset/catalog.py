@@ -15,6 +15,7 @@ from .models import ActionSpec, Safety, ScopeMode, ToolSpec, annotations_for
 
 EXTERNAL_TOOL_NAMES = frozenset(
     {
+        "compare_tables",
         "drive_search",
         "drive_read",
         "drive_write",

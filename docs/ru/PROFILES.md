@@ -12,7 +12,7 @@ Workspace Operator 2.0 содержит 38 консолидированных и
 | `core` (по умолчанию) | 19 | повседневное чтение/запись, обратимая корзина, bulk plan/run/status | почта и документы |
 | `read-write` | 30 | запись без destructive | автоматизация без удаления |
 | `full` | 38 | форматирование, destructive, Forms, Postmaster, Script | опытные пользователи и админы |
-| `external` | 20 | только Google MCP-совместимые tools; REST-only actions удалены; требует `google_backend: mcp` | публичные/внешние MCP-развёртывания |
+| `external` | 21 | только Google MCP-совместимые tools; REST-only actions удалены; требует `google_backend: mcp` | публичные/внешние MCP-развёртывания |
 
 `core` не включает `docs_edit`, `sheets_format`, `sheets_structure`,
 `sheets_delete`, `sheets_data`, `gmail_settings`, `calendar_delete`,
