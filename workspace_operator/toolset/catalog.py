@@ -41,7 +41,7 @@ EXTERNAL_TOOL_NAMES = frozenset(
 EXTERNAL_ACTION_NAMES = {
     "drive_write": frozenset({"create_folder", "copy", "rename", "upload", "share"}),
     "calendar_write": frozenset({"meeting", "update", "respond", "color"}),
-    "gmail_read": frozenset({"read", "thread", "labels", "filters"}),
+    "gmail_read": frozenset({"profile", "list", "read", "thread", "search", "labels", "filters"}),
 }
 
 

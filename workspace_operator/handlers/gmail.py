@@ -256,10 +256,45 @@ def create_draft_handler(config: Config, logger: logging.Logger, to: str, subjec
         return f"Error creating draft: {str(e)}"
 
 
+def _mcp_search_messages(config: Config, logger: logging.Logger, query: str, limit: int) -> List[dict]:
+    result = mcp_call(
+        config,
+        "gmail",
+        "search_threads",
+        {"query": query or "", "pageSize": max(1, min(limit, 50))},
+        logger=logger,
+    )
+    messages: List[dict] = []
+    for thread in result.get("threads") or []:
+        for message in thread.get("messages") or []:
+            messages.append(message)
+            if len(messages) >= limit:
+                return messages
+    return messages
+
+
 def list_emails_handler(
     config: Config, logger: logging.Logger, max_results: int = 10, query: Optional[str] = None
 ) -> str:
     try:
+        if config.google_backend == "mcp":
+            messages = _mcp_search_messages(config, logger, query or "", max_results)
+            if not messages:
+                return "No messages found."
+            output = f"Messages ({len(messages)}):\n"
+            for index, message in enumerate(messages, start=1):
+                date_text = parse_email_date(message.get("date"))
+                prefix = f"{date_text} | " if date_text and date_text != "unknown date" else ""
+                output += (
+                    f"{index}. {prefix}"
+                    f"{clean_text(message.get('sender'), single_line=True)} | "
+                    f"{clean_text(message.get('subject'), single_line=True) or '(no subject)'}\n"
+                    f"   ID: {message.get('id')}"
+                    + (f" | {clean_text(message.get('snippet', ''), limit=120)}" if message.get("snippet") else "")
+                    + "\n"
+                )
+            return output
+
         service = api_client(config, "gmail", "v1")
 
         q = query if query else ""
@@ -432,11 +467,24 @@ def gmail_search_and_summarize_handler(
 ) -> str:
     """Search Gmail and return a brief summary."""
     try:
-        service = api_client(config, "gmail", "v1")
-
         if not query:
             return "Error: Query is required."
 
+        if config.google_backend == "mcp":
+            messages = _mcp_search_messages(config, logger, query, max_results)
+            if not messages:
+                return "No messages found."
+            summary_lines = []
+            for message in messages[:20]:
+                date_text = parse_email_date(message.get("date"))
+                prefix = f"{date_text} | " if date_text and date_text != "unknown date" else ""
+                summary_lines.append(
+                    f"- {prefix}{clean_text(message.get('sender'))} | {clean_text(message.get('subject'))}"
+                )
+            logger.info("Gmail search: query='%s' results=%s", query, len(messages))
+            return f"Found {len(messages)} message(s) for query: {query}\nTop results:\n" + "\n".join(summary_lines)
+
+        service = api_client(config, "gmail", "v1")
         results = service.users().messages().list(userId="me", maxResults=min(max_results, 100), q=query).execute()
         messages = results.get("messages", [])
 

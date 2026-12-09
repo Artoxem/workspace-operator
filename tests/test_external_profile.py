@@ -43,7 +43,15 @@ def test_external_profile_removes_rest_only_actions():
     drive = surface.get("drive_write")
     calendar = surface.get("calendar_write")
     assert gmail is not None and drive is not None and calendar is not None
-    assert gmail.action_names == ("read", "thread", "labels", "filters")
+    assert gmail.action_names == (
+        "profile",
+        "list",
+        "read",
+        "thread",
+        "search",
+        "labels",
+        "filters",
+    )
     assert "restore" not in drive.action_names
     assert "move" not in calendar.action_names
     assert gmail.input_schema["properties"]["action"]["enum"] == list(gmail.action_names)

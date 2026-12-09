@@ -10,6 +10,8 @@ from workspace_operator.config import Config
 from workspace_operator.handlers.gmail import (
     create_draft_handler,
     get_gmail_profile_handler,
+    gmail_search_and_summarize_handler,
+    list_emails_handler,
     send_draft_handler,
     send_email_handler,
     send_with_attachments_handler,
@@ -175,6 +177,74 @@ def test_gmail_profile_uses_a_sent_message_sender():
         "gmail",
         "search_threads",
         {"query": "in:sent", "pageSize": 1},
+        logger=LOGGER,
+    )
+
+
+def test_list_emails_uses_thread_search_without_rest():
+    sample = {
+        "threads": [
+            {
+                "id": "t1",
+                "messages": [
+                    {
+                        "id": "m1",
+                        "sender": "sender@example.com",
+                        "subject": "Subject",
+                        "date": "2026-12-09T10:00:00Z",
+                        "snippet": "Preview",
+                    }
+                ],
+            }
+        ]
+    }
+    with (
+        mock.patch("workspace_operator.handlers.gmail.mcp_call", return_value=sample) as call,
+        no_rest("gmail"),
+    ):
+        result = list_emails_handler(mcp_config(), LOGGER, max_results=5, query="is:unread")
+
+    assert "Messages (1)" in result
+    assert "sender@example.com" in result
+    assert "m1" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "gmail",
+        "search_threads",
+        {"query": "is:unread", "pageSize": 5},
+        logger=LOGGER,
+    )
+
+
+def test_gmail_search_summarizes_thread_matches_without_rest():
+    sample = {
+        "threads": [
+            {
+                "id": "t1",
+                "messages": [
+                    {
+                        "id": "m1",
+                        "sender": "sender@example.com",
+                        "subject": "Subject",
+                        "date": "2026-12-09T10:00:00Z",
+                    }
+                ],
+            }
+        ]
+    }
+    with (
+        mock.patch("workspace_operator.handlers.gmail.mcp_call", return_value=sample) as call,
+        no_rest("gmail"),
+    ):
+        result = gmail_search_and_summarize_handler(mcp_config(), LOGGER, "from:me", max_results=5)
+
+    assert "Found 1 message(s)" in result
+    assert "sender@example.com" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "gmail",
+        "search_threads",
+        {"query": "from:me", "pageSize": 5},
         logger=LOGGER,
     )
 
