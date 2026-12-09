@@ -10,8 +10,16 @@ from mcp import types
 
 import workspace_operator.google_clients as google_clients
 from workspace_operator.config import Config, load_config
-from workspace_operator.handlers.calendar import list_calendars_handler
-from workspace_operator.handlers.drive import drive_search_advanced_handler
+from workspace_operator.handlers.calendar import (
+    list_calendars_handler,
+    list_events_handler,
+)
+from workspace_operator.handlers.drive import (
+    drive_list_permissions_handler,
+    drive_search_advanced_handler,
+)
+from workspace_operator.handlers.drive_extra import get_metadata_handler
+from workspace_operator.handlers.gmail import read_email_handler
 from workspace_operator.handlers.gmail_labels import list_labels_handler
 from workspace_operator.handlers.gmail_threads import (
     _format_mcp_thread,
@@ -275,5 +283,135 @@ def test_gmail_thread_uses_mcp_without_rest():
         "gmail",
         "get_thread",
         {"threadId": "t1", "messageFormat": "PLAIN_TEXT"},
+        logger=LOGGER,
+    )
+
+def test_calendar_events_use_mcp_without_rest():
+    sample = {
+        "events": [
+            {
+                "id": "e1",
+                "summary": "Planning",
+                "start": {"dateTime": "2026-12-10T09:00:00+00:00"},
+                "end": {"dateTime": "2026-12-10T10:00:00+00:00"},
+            }
+        ]
+    }
+    with mock.patch(
+        "workspace_operator.handlers.calendar.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.calendar.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = list_events_handler(mcp_config(), LOGGER, max_results=5)
+
+    assert "Upcoming events:" in result
+    assert "Planning" in result
+    assert "ID: e1" in result
+    args = call.call_args.args
+    kwargs = call.call_args.kwargs
+    assert args[:3] == (mcp_config(), "calendar", "list_events")
+    assert args[3]["calendarId"] == "primary"
+    assert args[3]["pageSize"] == 5
+    assert args[3]["orderBy"] == "startTime"
+    assert "startTime" in args[3] and "endTime" in args[3]
+    assert kwargs["logger"] is LOGGER
+
+
+def test_gmail_read_message_uses_mcp_without_rest():
+    sample = {
+        "id": "m1",
+        "sender": "sender@example.com",
+        "toRecipients": ["recipient@example.com"],
+        "date": "Mon, 1 Dec 2025 10:00:00 +0000",
+        "subject": "Hello",
+        "labelIds": ["INBOX", "UNREAD"],
+        "attachments": [{"filename": "report.pdf"}],
+        "plaintextBody": "Body text",
+    }
+    with mock.patch(
+        "workspace_operator.handlers.gmail.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.gmail.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = read_email_handler(mcp_config(), LOGGER, "m1")
+
+    assert "From: sender@example.com" in result
+    assert "To: recipient@example.com" in result
+    assert "Status: unread" in result
+    assert "Attachments: report.pdf" in result
+    assert "Body text" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "gmail",
+        "get_message",
+        {"messageId": "m1", "messageFormat": "PLAIN_TEXT"},
+        logger=LOGGER,
+    )
+
+
+def test_drive_metadata_uses_mcp_without_rest():
+    sample = {
+        "id": "f1",
+        "title": "Plan",
+        "mimeType": "application/vnd.google-apps.document",
+        "fileSize": "123",
+        "createdTime": "2026-12-01T10:00:00Z",
+        "modifiedTime": "2026-12-02T10:00:00Z",
+        "owner": "owner@example.com",
+        "parentId": "root",
+        "trashed": False,
+        "viewUrl": "https://drive.example/f1",
+    }
+    with mock.patch(
+        "workspace_operator.handlers.drive_extra.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.drive_extra.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = get_metadata_handler(mcp_config(), LOGGER, "f1")
+
+    assert "Name: Plan" in result
+    assert "Size: 123 bytes" in result
+    assert "Owner: owner@example.com" in result
+    assert "Parents: root" in result
+    assert "not returned by Google MCP" in result
+    assert "Link: https://drive.example/f1" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "drive",
+        "get_file_metadata",
+        {"fileId": "f1", "excludeContentSnippets": True},
+        logger=LOGGER,
+    )
+
+
+def test_drive_permissions_use_mcp_without_rest():
+    sample = {
+        "permissions": [
+            {
+                "id": "p1",
+                "type": "user",
+                "role": "writer",
+                "emailAddress": "user@example.com",
+            }
+        ]
+    }
+    with mock.patch(
+        "workspace_operator.handlers.drive.mcp_call", return_value=sample
+    ) as call, mock.patch(
+        "workspace_operator.handlers.drive.api_client",
+        side_effect=AssertionError("REST must not be called"),
+    ):
+        result = drive_list_permissions_handler(mcp_config(), LOGGER, "f1")
+
+    assert "Permissions for file f1:" in result
+    assert "id=p1 type=user role=writer target=user@example.com" in result
+    call.assert_called_once_with(
+        mcp_config(),
+        "drive",
+        "get_file_permissions",
+        {"fileId": "f1"},
         logger=LOGGER,
     )

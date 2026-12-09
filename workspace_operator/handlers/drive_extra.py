@@ -3,8 +3,8 @@
 import logging
 
 from ..config import Config
-from ..google_clients import api_client
-from ..text import format_timestamp
+from ..google_clients import api_client, mcp_call
+from ..text import clean_text, format_timestamp
 
 FILE_FIELDS = (
     "id,name,mimeType,size,createdTime,modifiedTime,parents,webViewLink,"
@@ -16,12 +16,47 @@ def _drive(config: Config):
     return api_client(config, 'drive', 'v3')
 
 
+def _format_mcp_metadata(meta: dict) -> str:
+    size = meta.get("fileSize")
+    try:
+        size_text = f"Size: {int(size):,} bytes" if size else "Size: — (Google-native file)"
+    except (TypeError, ValueError):
+        size_text = "Size: —"
+    owner = clean_text(meta.get("owner"), single_line=True) or "—"
+    parent = clean_text(meta.get("parentId"), single_line=True) or "—"
+    return "\n".join(
+        [
+            f"Name: {meta.get('title') or meta.get('name') or '—'}",
+            f"ID: {meta.get('id')}",
+            f"Type: {meta.get('mimeType')}",
+            size_text,
+            f"Created: {format_timestamp(meta.get('createdTime'))}",
+            f"Modified: {format_timestamp(meta.get('modifiedTime'))}",
+            f"Owner: {owner}",
+            f"Parents: {parent}",
+            f"Trashed: {meta.get('trashed')}",
+            "Shared: — (not returned by Google MCP)",
+            f"Link: {meta.get('viewUrl') or meta.get('resourceUri') or '—'}",
+        ]
+    )
+
+
 def get_metadata_handler(
     config: Config, logger: logging.Logger, file_id: str
 ) -> str:
     try:
         if not file_id:
             return "Error: file_id is required."
+        if config.google_backend == "mcp":
+            meta = mcp_call(
+                config,
+                "drive",
+                "get_file_metadata",
+                {"fileId": file_id, "excludeContentSnippets": True},
+                logger=logger,
+            )
+            return _format_mcp_metadata(meta)
+
         meta = _drive(config).files().get(fileId=file_id, fields=FILE_FIELDS).execute()
 
         owners = ", ".join(

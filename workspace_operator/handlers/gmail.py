@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 from ..security import validate_email
 from ..text import clean_text, html_to_text, parse_email_date, shorten_links
 
@@ -218,8 +218,62 @@ def list_emails_handler(
         return f"Error listing emails: {str(e)}"
 
 
+def _mcp_recipients(value: object) -> str:
+    if isinstance(value, list):
+        names = []
+        for item in value:
+            if isinstance(item, dict):
+                names.append(str(item.get("email") or item.get("address") or item.get("name") or ""))
+            else:
+                names.append(str(item))
+        return ", ".join(name for name in names if name)
+    return clean_text(value, single_line=True)
+
+
+def _mcp_attachment_names(message: dict) -> List[str]:
+    names: List[str] = []
+    for item in message.get("attachments") or []:
+        if isinstance(item, dict):
+            name = item.get("filename") or item.get("name")
+        else:
+            name = str(item)
+        if name:
+            names.append(clean_text(name, single_line=True))
+    return names
+
+
+def _format_mcp_message(message: dict) -> str:
+    labels = [str(label) for label in message.get("labelIds") or [] if str(label) != "UNREAD"]
+    unread = "UNREAD" in (message.get("labelIds") or [])
+    body = shorten_links(clean_text(message.get("plaintextBody", "")))
+    if len(body) > BODY_LIMIT:
+        body = body[:BODY_LIMIT].rstrip() + f"\n… (truncated, {len(body):,} characters total)"
+    lines = [
+        f"From: {clean_text(message.get('sender'), single_line=True)}",
+        f"To: {_mcp_recipients(message.get('toRecipients'))}",
+        f"Date: {parse_email_date(message.get('date'))}",
+        f"Subject: {clean_text(message.get('subject'), single_line=True) or '(no subject)'}",
+        f"Status: {'unread' if unread else 'read'}"
+        + (f" | labels: {', '.join(labels)}" if labels else ""),
+        f"Attachments: {', '.join(_mcp_attachment_names(message)) or 'none'}",
+        "",
+        body or "(no readable text body)",
+    ]
+    return "\n".join(lines)
+
+
 def read_email_handler(config: Config, logger: logging.Logger, message_id: str) -> str:
     try:
+        if config.google_backend == "mcp":
+            message = mcp_call(
+                config,
+                "gmail",
+                "get_message",
+                {"messageId": message_id, "messageFormat": "PLAIN_TEXT"},
+                logger=logger,
+            )
+            return _format_mcp_message(message)
+
         service = api_client(config, 'gmail', 'v1')
 
         message = (

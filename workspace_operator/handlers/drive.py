@@ -166,12 +166,20 @@ def drive_search_advanced_handler(
 def drive_list_permissions_handler(config: Config, logger: logging.Logger, file_id: str) -> str:
     """List permissions for a Drive file."""
     try:
-        service = api_client(config, 'drive', 'v3')
-
-        perms = service.permissions().list(
-            fileId=file_id,
-            fields="permissions(id,type,role,emailAddress,domain,allowFileDiscovery)",
-        ).execute()
+        if config.google_backend == "mcp":
+            perms = mcp_call(
+                config,
+                "drive",
+                "get_file_permissions",
+                {"fileId": file_id},
+                logger=logger,
+            )
+        else:
+            service = api_client(config, 'drive', 'v3')
+            perms = service.permissions().list(
+                fileId=file_id,
+                fields="permissions(id,type,role,emailAddress,domain,allowFileDiscovery)",
+            ).execute()
 
         items = perms.get("permissions", [])
         if not items:
