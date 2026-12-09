@@ -4,9 +4,8 @@ import logging
 from typing import Dict, List, Tuple
 
 from ..config import Config
-from ..google_clients import api_client
 from ..text import clean_text
-from .docs import document_to_text
+from .docs import batch_update_document, document_to_text, get_document, iter_tab_bodies
 
 HEADINGS = {
     "NORMAL_TEXT",
@@ -40,13 +39,10 @@ def _absolute(runs: List[Tuple[int, str]], offset: int) -> int:
     return last_start + len(last_content)
 
 
-def find_ranges(
-    document: dict, find: str, match_case: bool = False, limit: int = 200
-) -> List[Tuple[int, int]]:
-    """Map every match to absolute document indices."""
+def _find_ranges_in_body(body: dict, find: str, match_case: bool = False, limit: int = 200) -> List[Tuple[int, int]]:
     ranges: List[Tuple[int, int]] = []
     needle = find if match_case else find.lower()
-    for item in (document.get("body") or {}).get("content", []):
+    for item in body.get("content", []):
         paragraph = item.get("paragraph")
         if not paragraph:
             continue
@@ -69,9 +65,26 @@ def find_ranges(
     return ranges
 
 
-def _paragraph_spans(document: dict, ranges: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+def find_ranges(document: dict, find: str, match_case: bool = False, limit: int = 200) -> List[Tuple[int, int]]:
+    """Map matches in the legacy top-level body (kept for compatibility)."""
+    return _find_ranges_in_body(document.get("body") or {}, find, match_case, limit)
+
+
+def find_ranges_by_tab(
+    document: dict, find: str, match_case: bool = False, limit: int = 200
+) -> List[Tuple[str, List[Tuple[int, int]], dict]]:
+    """Find matches in every tab body, preserving the tab id for updates."""
+    groups: List[Tuple[str, List[Tuple[int, int]], dict]] = []
+    for tab_id, body in iter_tab_bodies(document):
+        ranges = _find_ranges_in_body(body, find, match_case, limit)
+        if ranges:
+            groups.append((tab_id, ranges, body))
+    return groups
+
+
+def _paragraph_spans(body: dict, ranges: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
     spans = []
-    for item in (document.get("body") or {}).get("content", []):
+    for item in body.get("content", []):
         paragraph = item.get("paragraph")
         if not paragraph:
             continue
@@ -103,17 +116,17 @@ def format_text_handler(
         if not (bold or italic or font_size or style):
             return "Error: pass bold, italic, font_size and/or heading."
 
-        service = api_client(config, 'docs', 'v1')
-        document = service.documents().get(documentId=document_id).execute()
-        ranges = find_ranges(document, find, match_case)
-        if not ranges:
+        document = get_document(config, logger, document_id)
+        groups = find_ranges_by_tab(document, find, match_case)
+        total = sum(len(ranges) for _, ranges, _ in groups)
+        if not total:
             return f"No matches for “{find}” — nothing to style."
 
         if not confirm:
             excerpt = clean_text(document_to_text(document), single_line=True)[:160]
             return (
                 "CONFIRMATION REQUIRED\n\n"
-                f"Would style {len(ranges)} occurrence(s) of “{find}”"
+                f"Would style {total} occurrence(s) of “{find}”"
                 + (f" as {style}" if style else "")
                 + (f", bold={bold}" if bold else "")
                 + (f", italic={italic}" if italic else "")
@@ -135,33 +148,41 @@ def format_text_handler(
             text_style["fontSize"] = {"magnitude": float(font_size), "unit": "PT"}
             fields.append("fontSize")
 
-        if text_style:
-            for start, end in ranges:
-                requests.append(
-                    {
-                        "updateTextStyle": {
-                            "range": {"startIndex": start, "endIndex": end},
-                            "textStyle": text_style,
-                            "fields": ",".join(fields),
+        for tab_id, ranges, body in groups:
+            range_tab = {"tabId": tab_id} if tab_id else {}
+            if text_style:
+                for start, end in ranges:
+                    requests.append(
+                        {
+                            "updateTextStyle": {
+                                "range": {
+                                    "startIndex": start,
+                                    "endIndex": end,
+                                    **range_tab,
+                                },
+                                "textStyle": text_style,
+                                "fields": ",".join(fields),
+                            }
                         }
-                    }
-                )
-        if style:
-            for start, end in _paragraph_spans(document, ranges):
-                requests.append(
-                    {
-                        "updateParagraphStyle": {
-                            "range": {"startIndex": start, "endIndex": end},
-                            "paragraphStyle": {"namedStyleType": style},
-                            "fields": "namedStyleType",
+                    )
+            if style:
+                for start, end in _paragraph_spans(body, ranges):
+                    requests.append(
+                        {
+                            "updateParagraphStyle": {
+                                "range": {
+                                    "startIndex": start,
+                                    "endIndex": end,
+                                    **range_tab,
+                                },
+                                "paragraphStyle": {"namedStyleType": style},
+                                "fields": "namedStyleType",
+                            }
                         }
-                    }
-                )
+                    )
 
-        service.documents().batchUpdate(
-            documentId=document_id, body={"requests": requests}
-        ).execute()
-        logger.info("Styled %s occurrence(s) in %s", len(ranges), document_id)
-        return f"Styled {len(ranges)} occurrence(s) of “{find}” in document {document_id}."
+        batch_update_document(config, logger, document_id, requests)
+        logger.info("Styled %s occurrence(s) in %s", total, document_id)
+        return f"Styled {total} occurrence(s) of “{find}” in document {document_id}."
     except Exception as e:
         return f"Error styling text: {str(e)}"

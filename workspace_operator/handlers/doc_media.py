@@ -4,7 +4,7 @@ import logging
 from typing import Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from .docs import api_replies, batch_update_document, get_document, primary_body
 
 
 def insert_image_handler(
@@ -22,9 +22,8 @@ def insert_image_handler(
         if not image_url or not str(image_url).startswith(("http://", "https://")):
             return "Error: image_url must be a public http(s) URL."
 
-        service = api_client(config, 'docs', 'v1')
-        document = service.documents().get(documentId=document_id).execute()
-        content = (document.get("body") or {}).get("content") or []
+        document = get_document(config, logger, document_id)
+        content = primary_body(document).get("content") or []
         if not content:
             return "Error: the document body is empty."
 
@@ -43,14 +42,9 @@ def insert_image_handler(
         if size:
             request["insertInlineImage"]["objectSize"] = size
 
-        result = service.documents().batchUpdate(
-            documentId=document_id, body={"requests": [request]}
-        ).execute()
-        reply = (result.get("replies") or [{}])[0].get("insertInlineImage", {})
+        result = batch_update_document(config, logger, document_id, [request])
+        reply = (api_replies(result) or [{}])[0].get("insertInlineImage", {})
         logger.info("Inserted image into %s", document_id)
-        return (
-            f"Image inserted into document {document_id} "
-            f"(at index {insertion_index}, ID: {reply.get('objectId')})."
-        )
+        return f"Image inserted into document {document_id} (at index {insertion_index}, ID: {reply.get('objectId')})."
     except Exception as e:
         return f"Error inserting image: {str(e)}"

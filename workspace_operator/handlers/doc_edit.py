@@ -3,13 +3,8 @@
 import logging
 
 from ..config import Config
-from ..google_clients import api_client
 from ..text import clean_text
-from .docs import document_to_text
-
-
-def _docs(config: Config):
-    return api_client(config, 'docs', 'v1')
+from .docs import api_replies, batch_update_document, document_to_text, get_document
 
 
 def _excerpt(text: str, needle: str, match_case: bool) -> str:
@@ -35,10 +30,8 @@ def replace_text_handler(
         if not document_id or not find:
             return "Error: document_id and find are required."
 
-        service = _docs(config)
-
         if not confirm:
-            document = service.documents().get(documentId=document_id).execute()
+            document = get_document(config, logger, document_id)
             text = document_to_text(document)
             haystack = text if match_case else text.lower()
             needle = find if match_case else find.lower()
@@ -57,25 +50,31 @@ def replace_text_handler(
                 + "\nCall again with confirm=true to apply."
             )
 
-        result = (
-            service.documents()
-            .batchUpdate(
-                documentId=document_id,
-                body={
-                    "requests": [
-                        {
-                            "replaceAllText": {
-                                "containsText": {"text": find, "matchCase": match_case},
-                                "replaceText": replace,
-                            }
-                        }
-                    ]
-                },
-            )
-            .execute()
+        expected = None
+        if config.google_backend == "mcp":
+            text = document_to_text(get_document(config, logger, document_id))
+            haystack = text if match_case else text.lower()
+            needle = find if match_case else find.lower()
+            expected = haystack.count(needle)
+
+        result = batch_update_document(
+            config,
+            logger,
+            document_id,
+            [
+                {
+                    "replaceAllText": {
+                        "containsText": {"text": find, "matchCase": match_case},
+                        "replaceText": replace,
+                    }
+                }
+            ],
         )
-        replies = result.get("replies") or [{}]
-        changed = (replies[0].get("replaceAllText") or {}).get("occurrencesChanged", 0)
+        replies = api_replies(result)
+        if replies:
+            changed = (replies[0].get("replaceAllText") or {}).get("occurrencesChanged", 0)
+        else:
+            changed = expected if expected is not None else 0
         logger.info("Replaced %s occurrence(s) in %s", changed, document_id)
         return f"Replaced {changed} occurrence(s) in document {document_id}."
     except Exception as e:
