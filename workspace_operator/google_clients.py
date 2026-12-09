@@ -14,18 +14,31 @@ when the Config is collected.
 Credentials are cached the same way. They stay valid because google-auth refreshes an
 expired credential before a request; reset() drops everything after a failed refresh
 or when the token file changed on disk.
+
+mcp_call() uses the official MCP SDK for Google's 2026-07-28 stateless
+Streamable HTTP endpoint. It keeps a dedicated loop for synchronous handlers and
+surfaces form-elicitation challenges as typed errors instead of falling back to
+REST.
 """
 
 from __future__ import annotations
 
+import asyncio
+import atexit
 import json
 import threading
 import weakref
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from typing import Any, Dict, Optional, Tuple
 
-from google.auth.transport.requests import AuthorizedSession
+from google.auth.transport.requests import Request
 from googleapiclient import discovery
+from mcp import types
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+from mcp.shared.exceptions import MCPError
 
+from . import __version__
 from . import auth as auth_module
 from .config import Config
 
@@ -89,66 +102,344 @@ def credentials(config: Config):
     return creds
 
 
+_MCP_HOSTS = {
+    "calendar": "calendarmcp.googleapis.com",
+    "gmail": "gmailmcp.googleapis.com",
+    "drive": "drivemcp.googleapis.com",
+    "docs": "docsmcp.googleapis.com",
+    "sheets": "sheetsmcp.googleapis.com",
+    "slides": "slidesmcp.googleapis.com",
+    "chat": "chatmcp.googleapis.com",
+    "tasks": "tasksmcp.googleapis.com",
+    "people": "people.googleapis.com",
+}
+_MCP_TIMEOUT_SECONDS = 60.0
+
+
+class GoogleMcpError(RuntimeError):
+    """A Google MCP call failed without silently falling back to REST."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        service: Optional[str] = None,
+        tool: Optional[str] = None,
+        status_code: Optional[int] = None,
+        code: Optional[int] = None,
+    ) -> None:
+        super().__init__(message)
+        self.service = service
+        self.tool = tool
+        self.status_code = status_code
+        self.code = code
+
+
+class GoogleMcpConfirmationRequired(GoogleMcpError):
+    """Google returned a form elicitation challenge instead of a result.
+
+    The caller must show the request to the user and retry the exact same
+    tool call with input_responses and request_state.
+    """
+
+    def __init__(
+        self,
+        *,
+        service: str,
+        tool: str,
+        input_requests: Dict[str, Any],
+        request_state: Optional[str],
+    ) -> None:
+        super().__init__(
+            f"Google MCP {service}/{tool} requires user confirmation.",
+            service=service,
+            tool=tool,
+        )
+        self.input_requests = input_requests
+        self.request_state = request_state
+
+
+class _AsyncRunner:
+    """Run the async MCP SDK from synchronous handlers in one stable loop.
+
+    Handlers are synchronous and run in worker threads. A dedicated loop keeps
+    the SDK's anyio task groups off the caller thread and avoids creating a new
+    event loop for every call. It is a daemon, so a normal process exit is not
+    blocked by a failed transport.
+    """
+
+    def __init__(self) -> None:
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._thread: Optional[threading.Thread] = None
+        self._lock = threading.Lock()
+
+    def _ensure_started(self) -> asyncio.AbstractEventLoop:
+        with self._lock:
+            if self._loop is None or self._thread is None:
+                loop = asyncio.new_event_loop()
+                thread = threading.Thread(
+                    target=self._run_loop,
+                    args=(loop,),
+                    name="google-mcp",
+                    daemon=True,
+                )
+                self._loop = loop
+                self._thread = thread
+                thread.start()
+            return self._loop
+
+    @staticmethod
+    def _run_loop(loop: asyncio.AbstractEventLoop) -> None:
+        asyncio.set_event_loop(loop)
+        loop.run_forever()
+
+    def run(self, coro: Any, timeout: float = _MCP_TIMEOUT_SECONDS + 30.0) -> Any:
+        loop = self._ensure_started()
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+        try:
+            return future.result(timeout=timeout)
+        except FutureTimeoutError as exc:
+            future.cancel()
+            raise GoogleMcpError("Google MCP call timed out.") from exc
+
+    def close(self) -> None:
+        loop, thread = self._loop, self._thread
+        if loop is None or thread is None:
+            return
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=2)
+        self._loop = None
+        self._thread = None
+
+
+_RUNNER = _AsyncRunner()
+atexit.register(_RUNNER.close)
+
+
+def _mcp_url(service: str, endpoint: str = "v1") -> str:
+    host = _MCP_HOSTS.get(service)
+    if host is None:
+        raise GoogleMcpError(f"Unknown Google MCP service: {service}", service=service)
+    if endpoint not in ("v1", "v1self"):
+        raise GoogleMcpError(
+            f"Unsupported Google MCP endpoint: {endpoint}", service=service
+        )
+    return f"https://{host}/mcp/{endpoint}"
+
+
+def _mcp_access_token(config: Config) -> str:
+    """Return a fresh bearer token without ever logging its value."""
+    creds = credentials(config)
+    missing_token = not getattr(creds, "token", None)
+    if getattr(creds, "expired", False) or missing_token:
+        if not getattr(creds, "refresh_token", None):
+            raise GoogleMcpError(
+                "Google OAuth token is missing or expired; re-authorize the account."
+            )
+        try:
+            creds.refresh(Request())
+        except Exception as exc:  # noqa: BLE001 - details can contain credentials
+            raise GoogleMcpError(
+                "Google OAuth token refresh failed; re-authorize the account."
+            ) from exc
+    token = getattr(creds, "token", None)
+    if not token:
+        raise GoogleMcpError(
+            "Google OAuth token is missing; re-authorize the account."
+        )
+    return str(token)
+
+
+def _text_blocks(result: types.CallToolResult) -> str:
+    parts = []
+    for block in result.content:
+        text = getattr(block, "text", None)
+        if isinstance(text, str) and text:
+            parts.append(text)
+    return "; ".join(parts)
+
+
+def _mcp_result_payload(
+    result: Any, service: str, tool: str
+) -> Dict[str, Any]:
+    """Convert an SDK result to the dict handlers already format."""
+    if isinstance(result, types.InputRequiredResult):
+        raise GoogleMcpConfirmationRequired(
+            service=service,
+            tool=tool,
+            input_requests=dict(result.input_requests or {}),
+            request_state=result.request_state,
+        )
+    if not isinstance(result, types.CallToolResult):
+        raise GoogleMcpError(
+            f"Google MCP {service}/{tool} returned an unsupported result type.",
+            service=service,
+            tool=tool,
+        )
+    if result.is_error:
+        message = _text_blocks(result) or "the tool returned an error"
+        raise GoogleMcpError(
+            f"Google MCP {service}/{tool}: {message}",
+            service=service,
+            tool=tool,
+        )
+    structured = result.structured_content
+    if isinstance(structured, dict):
+        return structured
+    if structured is not None:
+        raise GoogleMcpError(
+            f"Google MCP {service}/{tool} returned non-object structured content.",
+            service=service,
+            tool=tool,
+        )
+    for block in result.content:
+        text = getattr(block, "text", None)
+        if not isinstance(text, str):
+            continue
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    raise GoogleMcpError(
+        f"Google MCP {service}/{tool} returned no structured content.",
+        service=service,
+        tool=tool,
+    )
+
+
+async def _elicitation_callback(
+    context: Any, params: types.ElicitRequestParams
+) -> types.ElicitResult:
+    """Declare form elicitation support and refuse legacy server requests.
+
+    Google's 2026-07-28 endpoint returns InputRequiredResult (MRTR) and does
+    not invoke this callback. The capability still has to be declared so the
+    server will issue that result instead of rejecting the call. A legacy
+    server-initiated elicitation is cancelled rather than silently approved;
+    the real browser UI is added by the approval layer.
+    """
+    return types.ElicitResult(action="cancel")
+
+
+def _normalise_mcp_error(
+    exc: Exception, service: str, tool: str
+) -> GoogleMcpError:
+    """Unwrap anyio task-group wrappers and preserve the backend error."""
+    while True:
+        nested = getattr(exc, "exceptions", None)
+        if not nested or len(nested) != 1 or nested[0] is exc:
+            break
+        exc = nested[0]
+    if isinstance(exc, GoogleMcpError):
+        return exc
+    if isinstance(exc, MCPError):
+        return GoogleMcpError(
+            f"Google MCP {service}/{tool}: {exc.message}",
+            service=service,
+            tool=tool,
+            code=exc.code,
+        )
+    return GoogleMcpError(
+        f"Google MCP {service}/{tool} failed: {exc}",
+        service=service,
+        tool=tool,
+        status_code=_status_code(exc),
+    )
+
+
+async def _call_tool_async(
+    config: Config,
+    service: str,
+    tool: str,
+    arguments: Optional[Dict[str, Any]],
+    endpoint: str,
+) -> Dict[str, Any]:
+    url = _mcp_url(service, endpoint)
+    token = _mcp_access_token(config)
+    headers = {"Authorization": f"Bearer {token}"}
+    error: Optional[Exception] = None
+    try:
+        async with create_mcp_http_client(headers=headers) as http_client:
+            async with streamable_http_client(url, http_client=http_client) as (read, write):
+                async with ClientSession(
+                    read,
+                    write,
+                    read_timeout_seconds=_MCP_TIMEOUT_SECONDS,
+                    client_info=types.Implementation(
+                        name="workspace-operator",
+                        version=__version__,
+                    ),
+                    elicitation_callback=_elicitation_callback,
+                ) as session:
+                    await session.discover()
+                    await session.list_tools()
+                    result = await session.call_tool(
+                        tool,
+                        arguments or {},
+                        allow_input_required=True,
+                    )
+                    try:
+                        return _mcp_result_payload(result, service, tool)
+                    except GoogleMcpError as exc:
+                        # Leaving an anyio task group with an exception wraps it
+                        # in an ExceptionGroup. Keep the typed error intact.
+                        error = exc
+    except Exception as exc:  # noqa: BLE001 - normalised below
+        error = exc
+    if error is not None:
+        raise _normalise_mcp_error(error, service, tool)
+    raise GoogleMcpError(
+        f"Google MCP {service}/{tool} returned no result.",
+        service=service,
+        tool=tool,
+    )
+
+
+def _status_code(exc: BaseException) -> Optional[int]:
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int):
+        return status
+    status = getattr(exc, "status_code", None)
+    return status if isinstance(status, int) else None
+
+
 def mcp_call(
     config: Config,
     service: str,
     tool: str,
     arguments: Optional[Dict[str, Any]] = None,
+    *,
+    endpoint: str = "v1",
 ) -> Dict[str, Any]:
-    """Call one Google managed MCP tool without silently switching backends."""
-    url = f"https://{service}mcp.googleapis.com/mcp/v1"
-    payload: Dict[str, Any] = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": tool, "arguments": arguments or {}},
-    }
-    with AuthorizedSession(credentials(config)) as session:
-        response = session.post(
-            url,
-            json=payload,
-            headers={"Accept": "application/json, text/event-stream"},
-            timeout=60,
-        )
-    try:
-        data = response.json()
-    except ValueError as exc:
-        raise RuntimeError(
-            f"Google MCP {service}/{tool} returned non-JSON HTTP {response.status_code}"
-        ) from exc
+    """Call one Google managed MCP tool without silently switching backends.
 
-    if data.get("error"):
-        error = data["error"]
-        message = error.get("message", str(error)) if isinstance(error, dict) else str(error)
-        raise RuntimeError(f"Google MCP {service}/{tool}: {message}")
-    result = data.get("result")
-    if not isinstance(result, dict):
-        raise RuntimeError(
-            f"Google MCP {service}/{tool} returned no result (HTTP {response.status_code})"
+    Uses the official MCP SDK (2026-07-28 stateless Streamable HTTP) instead
+    of hand-built JSON-RPC. A confirmation challenge is surfaced as
+    GoogleMcpConfirmationRequired so the caller can implement form elicitation.
+    """
+    try:
+        return _RUNNER.run(
+            _call_tool_async(config, service, tool, arguments, endpoint)
         )
-    if result.get("isError"):
-        message = "; ".join(
-            str(block.get("text", ""))
-            for block in result.get("content", [])
-            if isinstance(block, dict) and block.get("text")
-        ) or f"HTTP {response.status_code}"
-        raise RuntimeError(f"Google MCP {service}/{tool}: {message}")
-    if response.status_code != 200:
-        raise RuntimeError(
-            f"Google MCP {service}/{tool} returned HTTP {response.status_code}"
-        )
-    structured = result.get("structuredContent")
-    if isinstance(structured, dict):
-        return structured
-    for block in result.get("content", []):
-        if isinstance(block, dict) and isinstance(block.get("text"), str):
-            try:
-                parsed = json.loads(block["text"])
-            except ValueError:
-                continue
-            if isinstance(parsed, dict):
-                return parsed
-    raise RuntimeError(f"Google MCP {service}/{tool} returned no structured content")
+    except GoogleMcpError:
+        raise
+    except MCPError as exc:
+        raise GoogleMcpError(
+            f"Google MCP {service}/{tool}: {exc.message}",
+            service=service,
+            tool=tool,
+            code=exc.code,
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - keep the backend error explicit
+        raise GoogleMcpError(
+            f"Google MCP {service}/{tool} failed: {exc}",
+            service=service,
+            tool=tool,
+            status_code=_status_code(exc),
+        ) from exc
 
 
 def api_client(config: Config, api: str, version: str, **kwargs: Any):

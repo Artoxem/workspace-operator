@@ -6,6 +6,7 @@ import os
 from unittest import mock
 
 import pytest
+from mcp import types
 
 import workspace_operator.google_clients as google_clients
 from workspace_operator.config import Config, load_config
@@ -28,57 +29,64 @@ def mcp_config() -> Config:
     )
 
 
-def test_mcp_call_returns_structured_content():
-    config = mcp_config()
-    response = mock.Mock(status_code=200)
-    response.json.return_value = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "result": {"structuredContent": {"calendars": []}, "content": []},
-    }
-    session = mock.MagicMock()
-    session.__enter__.return_value = session
-    session.post.return_value = response
+def test_mcp_result_returns_structured_content():
+    result = types.CallToolResult.model_validate(
+        {"content": [], "structuredContent": {"calendars": []}}
+    )
 
-    with mock.patch.object(google_clients, "credentials", return_value=object()), mock.patch(
-        "workspace_operator.google_clients.AuthorizedSession",
-        create=True,
-        return_value=session,
-    ):
+    assert google_clients._mcp_result_payload(
+        result, "calendar", "list_calendars"
+    ) == {"calendars": []}
+
+
+def test_mcp_result_surfaces_tool_errors():
+    result = types.CallToolResult.model_validate(
+        {
+            "content": [{"type": "text", "text": "Calendar MCP API is disabled"}],
+            "isError": True,
+        }
+    )
+
+    with pytest.raises(RuntimeError, match="Calendar MCP API is disabled"):
+        google_clients._mcp_result_payload(result, "calendar", "list_calendars")
+
+
+def test_mcp_result_surfaces_confirmation_instead_of_falling_back():
+    result = types.InputRequiredResult.model_validate(
+        {
+            "resultType": "input_required",
+            "inputRequests": {
+                "approval": {
+                    "method": "elicitation/create",
+                    "params": {
+                        "mode": "form",
+                        "message": "Approve this read?",
+                        "requestedSchema": {"type": "object", "properties": {}},
+                    },
+                }
+            },
+            "requestState": "opaque-state",
+        }
+    )
+
+    with pytest.raises(google_clients.GoogleMcpConfirmationRequired) as exc:
+        google_clients._mcp_result_payload(result, "gmail", "get_thread")
+
+    assert exc.value.request_state == "opaque-state"
+    assert "approval" in exc.value.input_requests
+
+
+def test_mcp_call_delegates_to_the_async_runner():
+    config = mcp_config()
+    def fake_run(coro, timeout=None):
+        coro.close()
+        return {"calendars": []}
+
+    with mock.patch.object(google_clients._RUNNER, "run", side_effect=fake_run) as run:
         result = google_clients.mcp_call(config, "calendar", "list_calendars")
 
     assert result == {"calendars": []}
-    session.post.assert_called_once()
-    request = session.post.call_args
-    assert request.args[0] == "https://calendarmcp.googleapis.com/mcp/v1"
-    assert request.kwargs["json"] == {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "list_calendars", "arguments": {}},
-    }
-
-
-def test_mcp_call_surfaces_tool_errors():
-    response = mock.Mock(status_code=403)
-    response.json.return_value = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "result": {
-            "isError": True,
-            "content": [{"type": "text", "text": "Calendar MCP API is disabled"}],
-        },
-    }
-    session = mock.MagicMock()
-    session.__enter__.return_value = session
-    session.post.return_value = response
-
-    with mock.patch.object(google_clients, "credentials", return_value=object()), mock.patch(
-        "workspace_operator.google_clients.AuthorizedSession",
-        create=True,
-        return_value=session,
-    ), pytest.raises(RuntimeError, match="Calendar MCP API is disabled"):
-        google_clients.mcp_call(mcp_config(), "calendar", "list_calendars")
+    run.assert_called_once()
 
 
 def test_calendar_list_uses_mcp_without_calling_rest():
@@ -170,6 +178,19 @@ def test_drive_search_preserves_query_and_limit_on_mcp():
             "excludeContentSnippets": True,
         },
     )
+
+
+def test_mcp_urls_cover_supported_services_and_self_endpoint():
+    assert (
+        google_clients._mcp_url("gmail")
+        == "https://gmailmcp.googleapis.com/mcp/v1"
+    )
+    assert (
+        google_clients._mcp_url("gmail", "v1self")
+        == "https://gmailmcp.googleapis.com/mcp/v1self"
+    )
+    with pytest.raises(google_clients.GoogleMcpError, match="Unknown Google MCP service"):
+        google_clients._mcp_url("unknown")
 
 
 def test_google_backend_loads_from_config_file(tmp_path):
