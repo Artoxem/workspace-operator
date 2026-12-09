@@ -30,6 +30,7 @@ from ..google_clients import api_client, mcp_call
 from ..secure_files import is_protected
 
 MAX_TRANSFER_BYTES = 100 * 1024 * 1024
+MCP_UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 _RESUMABLE_UPLOAD_ABOVE_BYTES = 5 * 1024 * 1024
 _DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder"
@@ -290,7 +291,10 @@ def _mcp_upload_destination(config: Config, folder_id: str, *, allow_shared: boo
     shared_drive_id = meta.get("sharedDriveId")
     if shared_drive_id and not allow_shared:
         raise ValueError("Shared drive uploads require bulk_allow_shared_drives to be enabled")
-    can_add = meta.get("canAddChildren")
+    capabilities = meta.get("capabilities") or {}
+    can_add = capabilities.get("canAddChildren")
+    if can_add is None:
+        can_add = meta.get("canAddChildren")
     if can_add is False or (shared_drive_id and can_add is not True):
         raise ValueError(f"you do not have permission to upload to Drive folder: {folder_id}")
     destination = {
@@ -331,6 +335,11 @@ def prepare_drive_upload(
         raise ValueError(f"could not read local file: {source}: {exc}") from exc
     destination_id = (parent_id or "").strip() or "root"
     allow_shared = bool(getattr(config, "bulk_allow_shared_drives", False))
+    if getattr(config, "google_backend", "rest") == "mcp" and size > MCP_UPLOAD_MAX_BYTES:
+        raise ValueError(
+            f"{source.name} is {_human_size(size)}; the Google MCP upload limit "
+            f"for this tool is {_human_size(MCP_UPLOAD_MAX_BYTES)}."
+        )
     if getattr(config, "google_backend", "rest") == "mcp":
         if conversion_mime:
             raise ValueError(
@@ -374,6 +383,11 @@ def execute_prepared_drive_upload(config: Config, logger: logging.Logger, prepar
         expected_size = item["size_bytes"]
         if type(expected_size) is not int or not 0 <= expected_size <= MAX_TRANSFER_BYTES:
             raise ValueError("invalid prepared upload size")
+        if getattr(config, "google_backend", "rest") == "mcp" and expected_size > MCP_UPLOAD_MAX_BYTES:
+            raise ValueError(
+                f"upload is {_human_size(expected_size)}; the Google MCP upload limit "
+                f"for this tool is {_human_size(MCP_UPLOAD_MAX_BYTES)}."
+            )
         allow_shared = bool(getattr(config, "bulk_allow_shared_drives", False))
         if destination.get("drive_id") and not allow_shared:
             raise ValueError("Shared drive uploads require bulk_allow_shared_drives to be enabled")

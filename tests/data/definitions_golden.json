@@ -195,11 +195,11 @@
        "domain",
        "anyone"
       ],
-      "description": "Access type. 'anyone' requires allow_public=True"
+      "description": "Access type. 'anyone' requires allow_public=True. Google MCP share_file supports user, group and anyone; 'domain' is available only in the internal legacy REST backend."
      },
      "email_address": {
       "type": "string",
-      "description": "Required for type 'user' or 'group'"
+      "description": "Required for type 'user' or 'group' in both backends."
      },
      "allow_public": {
       "type": "boolean",

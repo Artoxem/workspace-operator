@@ -185,7 +185,7 @@ class MCPUploadTests(unittest.TestCase):
             "title": "My Drive",
             "mimeType": "application/vnd.google-apps.folder",
             "trashed": False,
-            "canAddChildren": True,
+            "capabilities": {"canAddChildren": True},
         }
 
     def test_prepare_and_execute_upload_with_mcp_without_rest(self):
@@ -224,6 +224,25 @@ class MCPUploadTests(unittest.TestCase):
         with patch.object(files, "mcp_call", return_value=dict(self.folder)):
             with self.assertRaisesRegex(ValueError, "conversion"):
                 files.prepare_drive_upload(self.config, str(self.source), convert_to="docs")
+
+    def test_mcp_destination_rejects_nonfolder_trashed_and_nonwritable(self):
+        cases = [
+            ({"mimeType": "text/plain"}, "non-trashed folder"),
+            ({"trashed": True}, "non-trashed folder"),
+            ({"capabilities": {"canAddChildren": False}}, "permission"),
+        ]
+        for change, message in cases:
+            with self.subTest(change=change):
+                metadata = {**self.folder, **change}
+                with patch.object(files, "mcp_call", return_value=metadata):
+                    with self.assertRaisesRegex(ValueError, message):
+                        files.prepare_drive_upload(self.config, str(self.source))
+
+    def test_mcp_upload_has_a_smaller_explicit_base64_limit(self):
+        with patch.object(files, "MCP_UPLOAD_MAX_BYTES", len(self.original) - 1):
+            with patch.object(files, "api_client", side_effect=AssertionError("REST")):
+                with self.assertRaisesRegex(ValueError, "MCP upload limit"):
+                    files.prepare_drive_upload(self.config, str(self.source))
 
 
 if __name__ == "__main__":
