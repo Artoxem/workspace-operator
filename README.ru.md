@@ -141,14 +141,22 @@ pip install -r requirements.txt
 ### 2 — Google OAuth (один раз)
 
 1. Создайте проект в [Google Cloud Console](https://console.cloud.google.com/).
-2. Включите нужные API: **Drive, Docs, Sheets, Gmail, Calendar,
-   Apps Script**, а также **Tasks** и **Forms**. **Postmaster Tools** —
-   необязательно и нужно только для подтверждённых доменов.
-3. Настройте OAuth consent screen: **External**, добавьте свой аккаунт в
-   тестовые пользователи, пока приложение в режиме Testing.
-4. Создайте **OAuth client ID** типа **Desktop app**, скачайте JSON и сохраните
-   его как `oauth.keys.json` в `~/.google/`.
-5. Авторизуйтесь один раз:
+2. Включите **MCP API**: Gmail, Drive, Docs, Sheets, Slides, Calendar и Tasks
+   (именно `*mcp.googleapis.com`; для Tasks нужен **Tasks MCP API**).
+   Для Forms, Apps Script, Postmaster и старого REST-режима включите
+   соответствующие обычные API.
+3. Откройте **Google Auth Platform**:
+   - **Internal** — если это организация Google Workspace и только её
+     пользователи; тест-юзер не нужен;
+   - **External** — для обычного Gmail. Если приложение в **Testing**,
+     добавьте свой аккаунт в **Test users**; refresh token в Testing живёт
+     около 7 дней.
+4. В **Data access** добавьте scopes из `config.yaml` вручную. Полный список
+   из 14 scopes — в [AUTH_SETUP](docs/ru/AUTH_SETUP.md#шаг-5--data-access-добавьте-scopes).
+5. Создайте **OAuth client ID** типа **Desktop app** и обязательно поставьте
+   галочку **Use this client for an AI-powered agent**. Скачайте JSON и
+   сохраните как `oauth.keys.json` в `~/.google/`.
+6. Авторизуйтесь один раз:
 
 ```bash
 workspace-operator doctor
@@ -162,11 +170,11 @@ workspace-operator doctor
 и смонтируйте каталог в контейнер **на запись**. Сервер обновляет токен на
 месте, поэтому read-only монтирование сломает обновление.
 
-**Поменялись scopes или обновились на мажорную версию?** Удалите `token.json`
-и снова запустите `workspace-operator doctor`. Doctor покажет, каких именно
-scopes не хватает.
+**Поменялись OAuth-клиент, scopes или обновились на мажорную версию?**
+Сохраните старый `token.json` как `token.old.json`, удалите/переименуйте
+`token.json` и снова запустите `workspace-operator doctor`.
 
-> Пошагово, с описанием экранов Google Cloud:
+> Пошагово, с экранами Google Cloud, условиями тест-юзера и troubleshooting:
 > [docs/ru/AUTH_SETUP.md](docs/ru/AUTH_SETUP.md) · [docs/AUTH_SETUP.md](docs/AUTH_SETUP.md)
 
 ### 3 — Конфигурация

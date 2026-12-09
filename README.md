@@ -145,14 +145,21 @@ Python 3.10 or newer. The package installs the `workspace-operator` command;
 ### 2 — Google OAuth (once)
 
 1. Create or pick a project in [Google Cloud Console](https://console.cloud.google.com/).
-2. Enable the APIs you need: **Drive, Docs, Sheets, Gmail, Calendar,
-   Apps Script**, plus **Tasks** and **Forms**. **Postmaster Tools** is optional
-   and only useful for domains you have verified.
-3. Configure the OAuth consent screen: **External**, add your account as a test
-   user while the app is in Testing.
-4. Create an **OAuth client ID** of type **Desktop app**, then download the JSON
-   and save it as `oauth.keys.json` in `~/.google/`.
-5. Authorize once:
+2. Enable the **MCP APIs**: Gmail, Drive, Docs, Sheets, Slides, Calendar and
+   Tasks (the `*mcp.googleapis.com` services; Tasks needs **Tasks MCP API**).
+   For Forms, Apps Script, Postmaster and the old REST mode, enable the matching
+   regular APIs too.
+3. Open **Google Auth Platform**:
+   - **Internal** — a Google Workspace organization, its users only; no test
+     user is needed;
+   - **External** — consumer Gmail. While the app is in **Testing**, add your
+     account under **Test users**; the Testing refresh token lasts about 7 days.
+4. In **Data access**, add the scopes from `config.yaml` manually. The full
+   14-scope list is in [AUTH_SETUP](docs/AUTH_SETUP.md#step-5--data-access-add-scopes).
+5. Create an **OAuth client ID** of type **Desktop app** and check
+   **Use this client for an AI-powered agent**. Download the JSON and save it as
+   `oauth.keys.json` in `~/.google/`.
+6. Authorize once:
 
 ```bash
 workspace-operator doctor
@@ -166,11 +173,11 @@ browser, then copy `token.json` next to `oauth.keys.json` on the target and
 mount that directory read-write into the container. The server refreshes the
 token in place, so a read-only mount breaks it.
 
-**Changed scopes or upgraded a major version?** Delete `token.json` and run
-`workspace-operator doctor` again. The doctor prints exactly which scopes are
-missing instead of failing silently.
+**Changed the OAuth client, scopes, or upgraded a major version?** Save the old
+`token.json` as `token.old.json`, delete/rename `token.json`, and run
+`workspace-operator doctor` again.
 
-> Step by step:
+> Step by step, with Google Cloud screens, test-user rules and troubleshooting:
 > [docs/AUTH_SETUP.md](docs/AUTH_SETUP.md) · [docs/ru/AUTH_SETUP.md](docs/ru/AUTH_SETUP.md)
 
 ### 3 — Configure

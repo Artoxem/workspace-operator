@@ -4,10 +4,10 @@ Workspace Operator uses Google's **installed application** flow: you click
 **Allow** in a browser once, the token is saved locally, and the server refreshes
 it automatically afterwards. No service account and no shared server is needed.
 
-Budget about ten minutes. This consent belongs to **one Google account**: for
+Budget about 10–15 minutes. This consent belongs to **one Google account**: for
 several accounts, run one instance per account (see
-[SECURITY.md](SECURITY.md#deployment-models-and-isolation)). Repeat the flow only
-when you add scopes or move to a new machine.
+[SECURITY.md](SECURITY.md#deployment-models-and-isolation)). Repeat the flow when
+you change the OAuth client, add scopes, or move to a new machine.
 
 ## What you need
 
@@ -33,11 +33,33 @@ re-authorization, and deleting `token.json` does not change `mcp_auth_token`.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/).
 2. Pick a project from the top bar, or click **New Project**.
-3. Give it a name such as `workspace-operator` and create it.
+3. Give it a name such as `workspace-operator-1` and create it.
 
 ## Step 2 — Enable APIs
 
-**APIs & Services → Library**, then enable:
+Enabling an API and granting an OAuth scope are **two different actions**. The
+API is enabled in the project; the scope is approved by the user on the consent
+screen. You need both.
+
+### For MCP mode (primary path)
+
+**APIs & Services → Library**, enable:
+
+| API | Needed for |
+|---|---|
+| Gmail MCP API (`gmailmcp.googleapis.com`) | Gmail through MCP |
+| Drive MCP API (`drivemcp.googleapis.com`) | Drive through MCP |
+| Docs MCP API (`docsmcp.googleapis.com`) | Docs through MCP |
+| Sheets MCP API (`sheetsmcp.googleapis.com`) | Sheets through MCP |
+| Slides MCP API (`slidesmcp.googleapis.com`) | Slides through MCP |
+| Calendar MCP API (`calendarmcp.googleapis.com`) | Calendar through MCP |
+| Tasks MCP API (`tasksmcp.googleapis.com`) | Tasks through MCP |
+
+For Google Tasks, enable **Tasks MCP API**, not the regular Google Tasks API.
+
+### For REST legacy mode (Forms, Apps Script, Postmaster, older operations)
+
+If you keep the internal REST mode, also enable:
 
 | API | Needed for |
 |---|---|
@@ -47,45 +69,126 @@ re-authorization, and deleting `token.json` does not change `mcp_auth_token`.
 | Gmail API | mail, labels, filters |
 | Google Calendar API | events |
 | Google Apps Script API | script projects, deployments |
-| Google Tasks API | task lists and tasks |
+| Google Tasks API | Tasks through REST |
 | Google Forms API | forms and responses |
 | Gmail Postmaster Tools API | domain deliverability (optional) |
 
 Postmaster is optional and only returns data for domains you have verified in
 Search Console and registered in Postmaster Tools.
 
-> Enabling an API and granting an OAuth scope are two different switches. The
-> API must be enabled in the project, and the user must approve the scope in
-> the consent screen. The server asks for all scopes in `config.yaml`.
+## Step 3 — Configure Google Auth Platform
 
-## Step 3 — Configure the consent screen
+Open **Google Auth Platform**. In the older console this may be
+**APIs & Services → OAuth consent screen**.
 
-1. **APIs & Services → OAuth consent screen**.
-2. Choose **External** if you use a personal Google account.
-3. Fill in **App name**, **User support email** and **Developer contact email**.
-4. While the app is in **Testing**, add your own account under **Test users**.
-5. You do not need to add scopes manually here: the server requests the ones
-   listed in `config.yaml` during authorization.
+Fill in **Project configuration / Branding**:
 
-Publishing the app is not required for personal use. The "app is not verified"
-warning is expected in Testing mode.
+| Field | Value |
+|---|---|
+| App name | `Workspace Operator` |
+| User support email | your Google address |
+| Audience / User type | see step 4 |
+| Contact information / Developer contact email | your Google address |
+| App logo | leave empty |
+| Authorized domains | not needed for a Desktop app |
+| Application type | `Desktop app` |
 
-## Step 4 — Create the OAuth client
+## Step 4 — Audience and test users
 
-1. **APIs & Services → Credentials → Create credentials → OAuth client ID**.
-2. Application type: **Desktop app**.
-3. Name it, for example `workspace-operator desktop`.
-4. Click **Create**, then **Download JSON**.
+| Mode | When it fits | Test user required? |
+|---|---|---|
+| **Internal** | Google Workspace organization, only its users | **No** |
+| **External + Testing** | consumer Gmail or external users; app not published yet | **Yes**, for every account that will sign in |
+| **External + Production** | app published | **No**, but restricted scopes may require Google verification |
 
-## Step 5 — Put the files in place
+### Internal
+
+Available only for a Google Workspace organization. Users in the organization
+can sign in without a test-user list. App publishing and verification are
+normally not required. The organization administrator can still restrict access.
+
+### External + Testing
+
+Use this for consumer Gmail and for the first local checks.
+
+1. In **Audience**, choose **External**.
+2. In **Test users**, add **the same Google account** that Workspace Operator
+   will use. If there are several accounts, add each one.
+3. While the app is in Testing, the refresh token lives for about **7 days**.
+   After it expires, authorize again.
+4. If the account is not in Test users, Google returns `Access blocked`.
+
+### External + Production
+
+1. In **Audience**, click **Publish app**.
+2. Test users are no longer needed.
+3. Restricted scopes may require Google verification/security assessment. For
+   personal use you can stay in Testing and re-authorize weekly.
+
+### When exactly is a test user needed?
+
+- **Needed:** External, Testing, sign-in with your account.
+- **Not needed:** Internal.
+- **Not needed:** External, Production.
+- A test user is not a separate server user. It is permission for a specific
+  Google account to pass the consent screen while the app is unpublished.
+
+## Step 5 — Data access: add scopes
+
+Open **Google Auth Platform → Data access → Add or remove scopes**. Add manually:
+
+```text
+https://www.googleapis.com/auth/spreadsheets
+https://www.googleapis.com/auth/drive
+https://www.googleapis.com/auth/documents
+https://www.googleapis.com/auth/presentations
+https://www.googleapis.com/auth/tasks
+https://www.googleapis.com/auth/forms.body
+https://www.googleapis.com/auth/forms.responses.readonly
+https://www.googleapis.com/auth/postmaster.domain
+https://www.googleapis.com/auth/postmaster.traffic.readonly
+https://www.googleapis.com/auth/gmail.modify
+https://www.googleapis.com/auth/gmail.settings.basic
+https://www.googleapis.com/auth/calendar
+https://www.googleapis.com/auth/script.projects
+https://www.googleapis.com/auth/script.deployments
+```
+
+These are 14 scopes: Drive, Docs, Sheets, Slides, Tasks, Forms, Postmaster,
+Gmail, Calendar and Apps Script.
+
+Notes:
+
+- `gmail.modify`, `gmail.settings.basic` and `drive` are restricted scopes;
+- the other scopes above are sensitive;
+- Google may show an "app is not verified" warning;
+- do not add scopes for services you do not use.
+
+The server requests the scopes listed in `config.yaml`. A scope that is not in
+the config will not be requested, even if it is enabled in Cloud Console.
+
+## Step 6 — Create the OAuth client
+
+1. **Google Auth Platform → Clients → Create client**.
+2. **Application type:** `Desktop app`.
+3. **Name:** for example `Workspace Operator Local`.
+4. Check **Use this client for an AI-powered agent**.
+5. Click **Create**, then **Download JSON**.
+
+The agentic checkbox is required for Google Workspace MCP. If the client already
+exists without it, edit it; if it cannot be changed, create a new client. Do not
+reuse the same client for an AI agent and for regular non-agent features.
+
+## Step 7 — Put the files in place
 
 Create a private folder and save the downloaded JSON as `oauth.keys.json`:
 
 - Linux/macOS: `~/.google/oauth.keys.json`
 - Windows: `C:\Users\<you>\.google\oauth.keys.json`
 
-`token.json` will appear in the same folder after the first authorization.
-Do not commit either file; both are in `.gitignore`.
+You may rename the old file to `oauth.keys.old.json` while testing.
+`token.json` appears after the first authorization. Do not commit either file;
+both are in `.gitignore`.
 
 Configure the paths in `config.yaml`:
 
@@ -95,17 +198,18 @@ token_file: "/home/you/.google/token.json"
 backup_dir: "/home/you/.google/backups"
 ```
 
-Windows example:
+Windows:
 
 ```yaml
 client_secrets_file: "C:/Users/you/.google/oauth.keys.json"
 token_file: "C:/Users/you/.google/token.json"
 ```
 
-Environment overrides also work: `GOOGLE_CLIENT_SECRETS_FILE`, `GOOGLE_TOKEN_FILE`,
-`GOOGLE_BACKUP_DIR`, and `MCP_CONFIG_FILE` to point at the YAML file.
+Environment overrides also work: `GOOGLE_CLIENT_SECRETS_FILE`,
+`GOOGLE_TOKEN_FILE`, `GOOGLE_BACKUP_DIR`, and `MCP_CONFIG_FILE` to point at
+the YAML file.
 
-## Step 6 — Authorize once
+## Step 8 — Authorize once
 
 ### stdio or a local server
 
@@ -114,8 +218,8 @@ workspace-operator doctor
 ```
 
 The first run opens a browser. Sign in, review the scopes, click **Allow**. The
-token is written to `token_file`. `doctor` then checks the token, the granted
-scopes and a few live APIs.
+token is written to `token_file`. `doctor` then checks the token, granted scopes
+and a few live APIs.
 
 You can also simply start the server — the same flow runs on the first tool call
 that needs Google:
@@ -138,50 +242,11 @@ read-only mount will fail as soon as the access token expires.
 
 ### The "app isn't verified" screen
 
-Expected for a personal app in Testing mode. Click **Advanced → Go to
-workspace-operator (unsafe)** only if you created this OAuth client yourself.
+Expected for a personal app in Testing mode. Click
+**Advanced → Go to Workspace Operator (unsafe)** only if you created this OAuth
+client yourself.
 
-## Step 7 — Scopes
-
-The default configuration requests 13 scopes (Drive, Docs, Sheets,
-Gmail, Calendar, Apps Script, Tasks, Forms, Postmaster). The full list, read-only variants and the
-scope → tools matrix live in [SECURITY.md](SECURITY.md) and
-[PROFILES.md](PROFILES.md#scopes-and-tools).
-
-To narrow access, edit `scopes:` in `config.yaml`, delete `token.json` and run
-`workspace-operator doctor` again. The doctor compares configured scopes with
-granted scopes and prints the missing ones instead of leaving you with a silent
-403.
-
-Re-authorize whenever you:
-
-- add or remove scopes;
-- upgrade across a major release that added scopes;
-- move to another machine or copy the project to a new Google account.
-
-The procedure is always the same: delete `token.json`, run
-`workspace-operator doctor`, approve the browser prompt.
-
-### Rotating or revoking access
-
-Do this when a token, backup or key may have leaked, or when you stop using the
-server:
-
-1. Revoke the app at <https://myaccount.google.com/permissions>. This invalidates
-   **every** copy of the refresh token at once, including old `token.json.bak-*`
-   backups.
-2. If you ever created a service-account key, delete it in Cloud Console →
-   IAM → Service accounts → Keys. This server does not use one.
-3. Delete `token.json`, its backups and any unused `credentials.json` /
-   `service-account.json` next to it.
-4. Generate a new `MCP_AUTH_TOKEN` (`python -c "import secrets; print(secrets.token_urlsafe(32))"`)
-   and store it in the environment, not in `config.yaml`.
-5. Run `workspace-operator doctor` and approve the browser prompt; the new
-   `token.json` is written with owner-only permissions.
-6. Run `workspace-operator doctor` again: it must report no stray files, owner-only
-   permissions and all scopes granted.
-
-## Step 8 — Verify
+## Step 9 — Verify and re-authorize
 
 ```bash
 workspace-operator version
@@ -189,12 +254,31 @@ workspace-operator doctor
 ```
 
 A healthy setup shows the token, a matching scope list and reachable APIs. If an
-API probe fails with `403 insufficientPermissions`, the token predates that
-scope: re-authorize.
+API probe fails with `403 insufficientPermissions`, the token lacks a scope.
 
-![Doctor output](images/doctor.png)
+Re-authorize whenever you:
 
-*`workspace-operator doctor` after a successful authorization.*
+- change the OAuth client or project;
+- add or remove scopes;
+- move to another machine or Google account;
+- receive `invalid_grant`.
+
+Procedure:
+
+1. Save the old `token.json` as `token.old.json` if you want a rollback.
+2. Delete or rename `token.json`.
+3. Run `workspace-operator doctor`.
+4. Complete the consent screen.
+5. After the successful check, delete `token.old.json`.
+
+### Rotating or revoking access
+
+1. Revoke the app at <https://myaccount.google.com/permissions>.
+2. Delete `token.json`, its backups and any unused `credentials.json` /
+   `service-account.json`.
+3. Generate a new `MCP_AUTH_TOKEN`:
+   `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+4. Run `workspace-operator doctor` and approve the browser prompt again.
 
 ## Troubleshooting
 
@@ -202,10 +286,12 @@ scope: re-authorize.
 |---|---|
 | `FileNotFoundError: Client secrets file not found` | Check `client_secrets_file`; use an absolute path and forward slashes on Windows |
 | Browser never opens, URL printed instead | Open the URL manually; on SSH use the desktop-machine flow above |
-| `Access blocked: This app's request is invalid` | Consent screen is not configured, or you are not a test user |
+| `Access blocked: This app's request is invalid` | Consent screen is not configured, the client type is wrong, or the account is not in Test users |
 | `403 insufficientPermissions` | Token lacks a scope; delete `token.json` and re-authorize |
 | `invalid_grant` / token expired | Delete `token.json` and authorize again |
 | Docker works, then fails after an hour | The Google folder is mounted read-only; remount read-write |
+| Tasks MCP returns 403 | The wrong API is enabled: use **Tasks MCP API**, not Google Tasks API |
+| Asks for sign-in after a week | External/Testing app; expected. Publish the app or re-authorize |
 | Postmaster returns an empty list | No verified domain yet; add it in Search Console and Postmaster Tools |
 
 More failure modes: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
@@ -215,8 +301,9 @@ More failure modes: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 - Never commit `oauth.keys.json` or `token.json`.
 - The token can do everything the granted scopes allow. Prefer the `read-only`
   profile and read-only scopes when you do not need writes.
-- Keep `mcp_auth_token` random and out of git and `config.yaml`; it is the HTTP
-  bearer value. Prefer the `MCP_AUTH_TOKEN` environment variable.
+- Keep `mcp_auth_token` random and out of git and `config.yaml`.
 - Do not keep copies of `token.json` (`*.bak`, `*.old`): a backup is a working
-  credential until it is revoked. `doctor` flags them.
+  credential until it is revoked.
+- Do not reuse one OAuth client for an AI agent and for regular non-agent
+  features.
 - The audit log records tool names and argument names, never values.
