@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Iterable, Optional, Sequence
 
 from mcp import types
 
-from ..profiles import ToolProfile, resolve_profile
-from .catalog import CORE_TOOL_NAMES
+from ..profiles import PROFILE_EXTERNAL, ToolProfile, resolve_profile
+from .catalog import CORE_TOOL_NAMES, EXTERNAL_ACTION_NAMES
 from .models import ScopeMode, Surface, ToolSpec, safety_from_annotations
 
 
@@ -37,6 +38,27 @@ def build_legacy_surface(tools: Sequence[types.Tool], domain: str = "legacy") ->
             )
         )
     return Surface(tuple(specs), profile="legacy")
+
+
+def _restrict_actions(tool: ToolSpec, allowed_actions: frozenset) -> ToolSpec:
+    """Remove REST-only actions from an external MCP tool and its schema."""
+    actions = tuple(action for action in tool.actions if action.name in allowed_actions)
+    if not actions:
+        return tool
+    names = [action.name for action in actions]
+    schema = dict(tool.input_schema)
+    properties = dict(schema.get("properties") or {})
+    action_schema = dict(properties.get("action") or {})
+    action_schema["enum"] = names
+    properties["action"] = action_schema
+    schema["properties"] = properties
+    base = tool.description.split(" Actions: ", 1)[0]
+    return replace(
+        tool,
+        actions=actions,
+        input_schema=schema,
+        description=f"{base} Actions: {', '.join(names)}.",
+    )
 
 
 def filter_by_scopes(
@@ -89,4 +111,9 @@ def build_surface(
         denied_set = frozenset(denied)
         visible = tuple(tool for tool in visible if tool.name not in denied_set)
     name = active.name
+    if name == PROFILE_EXTERNAL:
+        visible = tuple(
+            _restrict_actions(tool, EXTERNAL_ACTION_NAMES[tool.name]) if tool.name in EXTERNAL_ACTION_NAMES else tool
+            for tool in visible
+        )
     return Surface(visible, profile=name)

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from . import __version__
 from .config import Config, ConfigFileError, load_config
 
-PROFILES = ("core", "full", "read-write", "read-only")
+PROFILES = ("core", "full", "read-write", "read-only", "external")
 
 
 @dataclass

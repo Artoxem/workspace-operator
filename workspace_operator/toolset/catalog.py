@@ -13,6 +13,38 @@ from mcp import types
 
 from .models import ActionSpec, Safety, ScopeMode, ToolSpec, annotations_for
 
+EXTERNAL_TOOL_NAMES = frozenset(
+    {
+        "drive_search",
+        "drive_read",
+        "drive_write",
+        "read_doc",
+        "docs_write",
+        "docs_edit",
+        "sheets_read",
+        "sheets_write",
+        "sheets_format",
+        "sheets_structure",
+        "sheets_delete",
+        "sheets_data",
+        "gmail_read",
+        "gmail_write",
+        "gmail_settings",
+        "calendar_read",
+        "calendar_write",
+        "calendar_delete",
+        "tasks_read",
+        "tasks_write",
+    }
+)
+
+EXTERNAL_ACTION_NAMES = {
+    "drive_write": frozenset({"create_folder", "copy", "rename", "upload", "share"}),
+    "calendar_write": frozenset({"meeting", "update", "respond", "color"}),
+    "gmail_read": frozenset({"read", "thread", "labels", "filters"}),
+}
+
+
 CORE_TOOL_NAMES = frozenset(
     {
         "workspace_search",
@@ -52,9 +84,7 @@ def _legacy_index(tools: Iterable[types.Tool]) -> Dict[str, types.Tool]:
     return {tool.name: tool for tool in tools}
 
 
-def _schema_for_actions(
-    actions: Sequence[ActionSpec], legacy: Mapping[str, types.Tool]
-) -> Dict[str, Any]:
+def _schema_for_actions(actions: Sequence[ActionSpec], legacy: Mapping[str, types.Tool]) -> Dict[str, Any]:
     """Build a compact schema: one action enum plus the union of parameters."""
     properties: Dict[str, Any] = {
         "action": {
@@ -72,7 +102,6 @@ def _schema_for_actions(
         "properties": properties,
         "required": ["action"],
     }
-
 
 
 _APPROVAL_PROPERTY = {
@@ -648,13 +677,29 @@ def build_aliases(catalog: Iterable[ToolSpec]) -> dict[str, tuple[str, str | Non
 
 REMOVED_ALIAS_NAMES = frozenset(
     {
-        "clone_and_fill", "report_from_sheet", "sheet_to_slides",
-        "drive_create_comment", "drive_list_comments", "drive_reply_comment",
-        "drive_resolve_comment", "drive_create_shortcut", "drive_download",
-        "drive_empty_trash", "drive_transfer_ownership", "doc_fill_template",
-        "calendar_find_free_slots", "slides_create", "slides_get",
-        "slides_add_slide", "slides_delete_slide", "slides_move_slide",
-        "slides_list_layouts", "slides_replace_text", "slides_add_shape",
-        "slides_add_table", "slides_insert_image", "slides_set_notes",
+        "clone_and_fill",
+        "report_from_sheet",
+        "sheet_to_slides",
+        "drive_create_comment",
+        "drive_list_comments",
+        "drive_reply_comment",
+        "drive_resolve_comment",
+        "drive_create_shortcut",
+        "drive_download",
+        "drive_empty_trash",
+        "drive_transfer_ownership",
+        "doc_fill_template",
+        "calendar_find_free_slots",
+        "slides_create",
+        "slides_get",
+        "slides_add_slide",
+        "slides_delete_slide",
+        "slides_move_slide",
+        "slides_list_layouts",
+        "slides_replace_text",
+        "slides_add_shape",
+        "slides_add_table",
+        "slides_insert_image",
+        "slides_set_notes",
     }
 )

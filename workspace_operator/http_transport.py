@@ -749,11 +749,14 @@ def serve_http(server, config, logger: logging.Logger, options: HttpOptions, ver
     from .server import create_server
 
     servers = {"/mcp": server}
-    for path, profile in (
+    profile_paths = [
         ("/mcp/read", "read-only"),
         ("/mcp/full", "full"),
         ("/mcp/read-write", "read-write"),
-    ):
+    ]
+    if str(config.google_backend or "").strip().lower() == "mcp":
+        profile_paths.append(("/mcp/external", "external"))
+    for path, profile in profile_paths:
         if profile != config.tool_profile:
             servers[path] = create_server(
                 replace(config, tool_profile=profile), logger

@@ -18,6 +18,12 @@ Three profiles are available:
 ``read-only``
     Only tools annotated ``readOnlyHint=True``.
 
+``external``
+    The MCP-only external surface: Google MCP-compatible tools and actions,
+    with REST-only tools and actions removed from both the visible schema and
+    routing. Requires ``google_backend: mcp``; the server refuses to start
+    otherwise.
+
 Explicit ``allowed_tools`` / ``denied_tools`` lists are applied on top of the
 profile, so one deployment can expose exactly the surface it needs: for
 example ``profile: read-write`` plus ``denied_tools: [send_email, share_file]``.
@@ -32,8 +38,15 @@ PROFILE_FULL = "full"
 PROFILE_CORE = "core"
 PROFILE_READ_WRITE = "read-write"
 PROFILE_READ_ONLY = "read-only"
+PROFILE_EXTERNAL = "external"
 
-VALID_PROFILES = (PROFILE_CORE, PROFILE_FULL, PROFILE_READ_WRITE, PROFILE_READ_ONLY)
+VALID_PROFILES = (
+    PROFILE_CORE,
+    PROFILE_FULL,
+    PROFILE_READ_WRITE,
+    PROFILE_READ_ONLY,
+    PROFILE_EXTERNAL,
+)
 
 T = TypeVar("T")
 
@@ -136,16 +149,17 @@ def resolve_profile(
     """
     profile_name = (name or PROFILE_FULL).strip().lower()
     if profile_name not in VALID_PROFILES:
-        raise ProfileError(
-            f"Unknown tool profile {profile_name!r}. "
-            f"Valid values: {', '.join(VALID_PROFILES)}."
-        )
+        raise ProfileError(f"Unknown tool profile {profile_name!r}. Valid values: {', '.join(VALID_PROFILES)}.")
 
     allowed = _normalize(allowed_tools)
     if profile_name == PROFILE_CORE:
         from .toolset.catalog import CORE_TOOL_NAMES
 
         allowed = CORE_TOOL_NAMES if allowed is None else allowed & CORE_TOOL_NAMES
+    elif profile_name == PROFILE_EXTERNAL:
+        from .toolset.catalog import EXTERNAL_TOOL_NAMES
+
+        allowed = EXTERNAL_TOOL_NAMES if allowed is None else allowed & EXTERNAL_TOOL_NAMES
     denied = _normalize(denied_tools) or frozenset()
 
     if allowed is not None and denied:

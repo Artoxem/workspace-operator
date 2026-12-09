@@ -154,11 +154,17 @@ def _prompts() -> List[types.Prompt]:
 
 def create_server(config: Config, logger) -> Server:
     """Build a fully configured MCP server (transport independent)."""
+    if (
+        str(config.tool_profile or "").strip().lower() == "external"
+        and str(config.google_backend or "").strip().lower() != "mcp"
+    ):
+        raise SystemExit(
+            "Configuration error: the external profile requires google_backend=mcp. "
+            "Use profile 'full' or 'read-write' only for an eligible internal REST deployment."
+        )
     legacy_tools = _tools()
     catalog = build_catalog(legacy_tools)
-    granted_scopes = (
-        read_granted_scopes(config.token_file) if config.scope_routing else None
-    )
+    granted_scopes = read_granted_scopes(config.token_file) if config.scope_routing else None
     try:
         surface = build_surface(
             catalog,
@@ -217,7 +223,6 @@ def create_server(config: Config, logger) -> Server:
     async def handle_list_tools() -> List[types.Tool]:
         return exposed_tools
 
-
     router = ToolRouter(
         config,
         logger,
@@ -245,7 +250,6 @@ def create_server(config: Config, logger) -> Server:
             request_state=request_state,
         )
 
-
     # ------------------------------------------------------------------
     # Resources and prompts (implemented in resources.py / prompts.py)
     # ------------------------------------------------------------------
@@ -262,11 +266,8 @@ def create_server(config: Config, logger) -> Server:
     async def handle_list_prompts() -> List[types.Prompt]:
         return list_prompts()
 
-    async def handle_get_prompt(
-        name: str, arguments: dict[str, str] | None
-    ) -> types.GetPromptResult:
+    async def handle_get_prompt(name: str, arguments: dict[str, str] | None) -> types.GetPromptResult:
         return await get_prompt(config, logger, name, arguments)
-
 
     # MCP SDK 2.x registers handlers explicitly; the decorator API is gone.
     async def _list_tools(_context, _params):
@@ -285,9 +286,7 @@ def create_server(config: Config, logger) -> Server:
         return types.ListResourcesResult(resources=await handle_list_resources())
 
     async def _list_resource_templates(_context, _params):
-        return types.ListResourceTemplatesResult(
-            resource_templates=await handle_list_resource_templates()
-        )
+        return types.ListResourceTemplatesResult(resource_templates=await handle_list_resource_templates())
 
     async def _read_resource(_context, params):
         items = await handle_read_resource(params.uri)
@@ -308,29 +307,17 @@ def create_server(config: Config, logger) -> Server:
     async def _get_prompt(_context, params):
         return await handle_get_prompt(params.name, params.arguments)
 
-    server.add_request_handler(
-        "tools/list", types.PaginatedRequestParams, _list_tools
-    )
-    server.add_request_handler(
-        "tools/call", types.CallToolRequestParams, _call_tool
-    )
-    server.add_request_handler(
-        "resources/list", types.PaginatedRequestParams, _list_resources
-    )
+    server.add_request_handler("tools/list", types.PaginatedRequestParams, _list_tools)
+    server.add_request_handler("tools/call", types.CallToolRequestParams, _call_tool)
+    server.add_request_handler("resources/list", types.PaginatedRequestParams, _list_resources)
     server.add_request_handler(
         "resources/templates/list",
         types.PaginatedRequestParams,
         _list_resource_templates,
     )
-    server.add_request_handler(
-        "resources/read", types.ReadResourceRequestParams, _read_resource
-    )
-    server.add_request_handler(
-        "prompts/list", types.PaginatedRequestParams, _list_prompts
-    )
-    server.add_request_handler(
-        "prompts/get", types.GetPromptRequestParams, _get_prompt
-    )
+    server.add_request_handler("resources/read", types.ReadResourceRequestParams, _read_resource)
+    server.add_request_handler("prompts/list", types.PaginatedRequestParams, _list_prompts)
+    server.add_request_handler("prompts/get", types.GetPromptRequestParams, _get_prompt)
 
     return server
 
