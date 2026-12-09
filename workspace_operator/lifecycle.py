@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .approvals import approval_root
-from .bulk.store import bulk_root, cleanup_plans
+from .bulk.store import bulk_root
 from .config import Config
 from .operations import operation_root
 
@@ -27,14 +27,9 @@ class PurgeReport:
     bytes: Dict[str, int] = field(default_factory=dict)
     errors: List[str] = field(default_factory=list)
 
-    def note(self, category: str, path: Path, removed: bool) -> None:
-        try:
-            size = path.stat().st_size
-        except OSError:
-            size = 0
-        if removed:
-            self.counts[category] = self.counts.get(category, 0) + 1
-            self.bytes[category] = self.bytes.get(category, 0) + size
+    def note(self, category: str, size: int) -> None:
+        self.counts[category] = self.counts.get(category, 0) + 1
+        self.bytes[category] = self.bytes.get(category, 0) + size
 
     def render(self) -> str:
         total = sum(self.counts.values())
@@ -67,9 +62,10 @@ def _parse_time(value: object) -> Optional[datetime]:
 
 def _apply(path: Path, report: PurgeReport, category: str) -> None:
     try:
+        size = path.stat().st_size
         if not report.dry_run:
             path.unlink(missing_ok=True)
-        report.note(category, path, True)
+        report.note(category, size)
     except OSError as exc:
         report.errors.append(f"{category}: {path.name}: {exc}")
 
@@ -129,12 +125,7 @@ def purge_transient(config: Config, *, dry_run: bool = True) -> PurgeReport:
     _purge_json_by_expiry(operation_root(config), "op_*.json", "expired operations", report)
 
     plans = bulk_root(config) / "plans"
-    if dry_run:
-        _purge_json_by_expiry(plans, "*.json", "expired bulk plans", report)
-    else:
-        removed = cleanup_plans(config)
-        if removed:
-            report.counts["expired bulk plans"] = removed
+    _purge_json_by_expiry(plans, "*.json", "expired bulk plans", report)
     jobs = bulk_root(config) / "jobs"
     results = bulk_root(config) / "results"
     _purge_old_files(

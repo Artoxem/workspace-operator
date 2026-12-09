@@ -187,9 +187,38 @@ def send_draft_handler(config: Config, logger: logging.Logger, draft_id: str) ->
         return f"Error sending draft: {str(e)}"
 
 
+def _mcp_authenticated_email(config: Config, logger: logging.Logger) -> str:
+    """Read the account address from a message the account already sent."""
+    result = mcp_call(
+        config,
+        "gmail",
+        "search_threads",
+        {"query": "in:sent", "pageSize": 1},
+        logger=logger,
+    )
+    for thread in result.get("threads") or []:
+        for message in thread.get("messages") or []:
+            sender = clean_text(message.get("sender"), single_line=True)
+            if sender:
+                addresses = _mcp_email_addresses(sender)
+                if addresses:
+                    return addresses[0]
+    return ""
+
+
 def get_gmail_profile_handler(config: Config, logger: logging.Logger) -> str:
     """Get the authenticated Gmail address (profile)."""
     try:
+        if config.google_backend == "mcp":
+            email_address = _mcp_authenticated_email(config, logger)
+            if not email_address:
+                return (
+                    "Error: Gmail MCP could not determine the authenticated address "
+                    "because the account has no sent messages yet."
+                )
+            logger.info("Gmail profile accessed: %s", email_address)
+            return f"✅ Authenticated Gmail address: {email_address}"
+
         service = api_client(config, "gmail", "v1")
         profile = service.users().getProfile(userId="me").execute()
         email_address = profile.get("emailAddress", "Unknown")

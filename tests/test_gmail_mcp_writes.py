@@ -9,6 +9,7 @@ from unittest import mock
 from workspace_operator.config import Config
 from workspace_operator.handlers.gmail import (
     create_draft_handler,
+    get_gmail_profile_handler,
     send_draft_handler,
     send_email_handler,
     send_with_attachments_handler,
@@ -158,6 +159,34 @@ def test_list_drafts_uses_full_mcp_view():
         {"pageSize": 50, "view": "DRAFT_VIEW_FULL"},
         logger=LOGGER,
     )
+
+
+def test_gmail_profile_uses_a_sent_message_sender():
+    sample = {"threads": [{"messages": [{"sender": "me@example.com"}]}]}
+    with (
+        mock.patch("workspace_operator.handlers.gmail.mcp_call", return_value=sample) as call,
+        no_rest("gmail"),
+    ):
+        result = get_gmail_profile_handler(mcp_config(), LOGGER)
+
+    assert result == "✅ Authenticated Gmail address: me@example.com"
+    call.assert_called_once_with(
+        mcp_config(),
+        "gmail",
+        "search_threads",
+        {"query": "in:sent", "pageSize": 1},
+        logger=LOGGER,
+    )
+
+
+def test_gmail_profile_without_sent_mail_is_explicit():
+    with (
+        mock.patch("workspace_operator.handlers.gmail.mcp_call", return_value={"threads": []}),
+        no_rest("gmail"),
+    ):
+        result = get_gmail_profile_handler(mcp_config(), LOGGER)
+
+    assert "no sent messages" in result
 
 
 def test_create_and_update_draft_split_multiple_addresses_for_mcp():
