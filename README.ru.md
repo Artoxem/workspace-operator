@@ -455,8 +455,8 @@ Call a consolidated tool with an `action`, for example `drive_read(action="metad
 | `digest` | read | - | Summarise Gmail, Calendar and Drive for the last N hours. |
 | `compare_tables` | read | - | Diff two sheet ranges by a key column. |
 | `drive_read` | read | metadata, export, list_permissions | Read Drive metadata, permissions and exported files. |
-| `drive_write` | write | create_folder, copy, rename, upload, share, restore | Создание, копирование, переименование, загрузка, доступ и восстановление. Загрузка требует подтверждения; перенос — через `bulk_plan` и `bulk_run`. |
-| `drive_permissions` | destructive | remove, revoke_public | Remove access from a Drive file. |
+| `drive_write` | write | create_folder, copy, rename, upload, share, restore | Создание, копирование, переименование, загрузка и доступ. `restore` — только internal REST. Загрузка требует подтверждения; перенос — через `bulk_plan` и `bulk_run`. |
+| `drive_permissions` | destructive | remove, revoke_public | Удаление доступа к файлу Drive. В MCP-режиме удаление прав недоступно — используйте Drive UI или internal REST. |
 | `read_doc` | read | - | Read the contents of a Google Doc. |
 | `docs_write` | write | create, append, insert_image | Create and extend Google Docs. |
 | `docs_edit` | destructive | replace, format | Replace or format text in a Google Doc, with a preview. |
@@ -488,6 +488,12 @@ Call a consolidated tool with an `action`, for example `drive_read(action="metad
 | `bulk_list` | read | - | List recent bulk jobs. |
 | `bulk_cancel` | write | - | Request cancellation of a running bulk job. |
 | `bulk_undo` | destructive | - | Отменяет массовое переименование или перемещение в корзину. |
+
+### Google MCP backend: текущие ограничения
+
+При `google_backend: mcp` создание, копирование, переименование, доступ, корзина, загрузка и экспорт Drive работают через Google Workspace MCP. Несколько операций не имеют соответствующего Google MCP tool и намеренно недоступны в этом backend: восстановление файла из корзины, удаление/отзыв прав Drive и конвертация загрузки в Google Docs/Sheets. Инструмент вернёт явную ошибку; используйте Drive UI или подходящий internal REST-режим. MCP-загрузка передаётся в base64 и ограничена 20 MiB на файл.
+
+Пока не переведены на MCP: перенос событий Calendar, удаление черновика Gmail, reply-all черновики, Gmail profile/list/search/attachment, а также Forms, Apps Script, Postmaster и массовые операции. Они остаются на явном internal backend и пока не входят в совместимый внешний MCP-профиль.
 
 ### Ресурсы
 

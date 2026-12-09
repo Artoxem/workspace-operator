@@ -458,8 +458,8 @@ Call a consolidated tool with an `action`, for example `drive_read(action="metad
 | `digest` | read | - | Summarise Gmail, Calendar and Drive for the last N hours. |
 | `compare_tables` | read | - | Diff two sheet ranges by a key column. |
 | `drive_read` | read | metadata, export, list_permissions | Read Drive metadata, permissions and exported files. |
-| `drive_write` | write | create_folder, copy, rename, upload, share, restore | Create, copy, rename, upload, share and restore Drive files; upload needs approval. Use `bulk_plan` and `bulk_run` for moves. |
-| `drive_permissions` | destructive | remove, revoke_public | Remove access from a Drive file. |
+| `drive_write` | write | create_folder, copy, rename, upload, share, restore | Create, copy, rename, upload and share Drive files; upload needs approval. `restore` is internal REST only. Use `bulk_plan` and `bulk_run` for moves. |
+| `drive_permissions` | destructive | remove, revoke_public | Remove access from a Drive file. Permission removal is internal REST only; use the Drive UI in MCP mode. |
 | `read_doc` | read | - | Read the contents of a Google Doc. |
 | `docs_write` | write | create, append, insert_image | Create and extend Google Docs. |
 | `docs_edit` | destructive | replace, format | Replace or format text in a Google Doc, with a preview. |
@@ -491,6 +491,12 @@ Call a consolidated tool with an `action`, for example `drive_read(action="metad
 | `bulk_list` | read | - | List recent bulk jobs. |
 | `bulk_cancel` | write | - | Request cancellation of a running bulk job. |
 | `bulk_undo` | destructive | - | Undo a completed bulk rename or trash job. |
+
+### Google MCP backend: current gaps
+
+With `google_backend: mcp`, Drive create/copy/rename/share/trash/upload/export use Google Workspace MCP. A few operations have no matching Google MCP tool and are intentionally unavailable in this backend: restoring a file from Trash, deleting or revoking a Drive permission, and converting an upload to Google Docs/Sheets. The tool returns an explicit error; use the Drive UI or an eligible internal REST deployment instead. MCP uploads are sent as base64 and capped at 20 MiB per file.
+
+Still missing from the MCP path across the rest of the catalog: Calendar event moves, Gmail draft deletion, Gmail reply-all drafts, Gmail profile/list/search/attachment reads, and all Forms, Apps Script, Postmaster and bulk operations. Those remain on the explicit internal backend for now; they are not part of a compliant external MCP surface yet.
 
 ### Resources
 
