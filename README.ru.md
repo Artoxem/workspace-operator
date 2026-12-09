@@ -320,6 +320,18 @@ python -m workspace_operator serve      # stdio-сервер
 В dry-run read-only инструменты продолжают работать, поэтому агент может изучать
 данные, пока каждая запись превращается в явное превью.
 
+### Жизненный цикл данных
+
+```bash
+workspace-operator data purge          # dry run: показать временные файлы
+workspace-operator data purge --apply  # удалить их
+```
+
+Удаляются просроченные approvals и staged operations, просроченные bulk-планы,
+bulk jobs/results старше `bulk_retention_days` (по умолчанию 7) и backup-файлы
+старше `backup_retention_days` (по умолчанию 7). Google-данные не затрагиваются.
+Аудит-лог хранит имена аргументов и метаданные, но не значения.
+
 ### Подтверждение в браузере
 
 Задайте на сервере `MCP_APPROVAL_BROWSER_WAIT=45` и запустите

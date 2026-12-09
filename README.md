@@ -319,6 +319,18 @@ python -m workspace_operator serve      # stdio server
 In dry-run the read-only tools still work, so an agent can explore data while every
 write is turned into an explicit preview.
 
+### Data lifecycle
+
+```bash
+workspace-operator data purge          # dry run: list disposable files
+workspace-operator data purge --apply  # remove them
+```
+
+It removes expired approvals and staged operations, expired bulk plans, bulk
+jobs/results older than `bulk_retention_days` (default 7), and backups older
+than `backup_retention_days` (default 7). It never touches Google data. The audit
+log stores argument names and metadata, never values.
+
 ### Approval in the browser
 
 Set `MCP_APPROVAL_BROWSER_WAIT=45` on the server and run

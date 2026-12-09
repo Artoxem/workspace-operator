@@ -5,7 +5,8 @@ Commands:
 * ``tools``   — list the tool catalog (optionally for one profile);
 * ``doctor``  — check configuration, token, scopes and service connectivity;
 * ``version`` — print the package version;
-* ``serve``   — start the stdio MCP server (same as ``python server.py``).
+* ``serve``   — start the stdio MCP server (same as ``python server.py``);
+* ``data``    — inspect or purge disposable local state (approvals, operations, bulk, backups).
 """
 
 import argparse
@@ -56,9 +57,7 @@ def render_catalog(catalog: Sequence[Dict[str, Any]]) -> str:
     width = max(len(item["name"]) for item in catalog) + 2
     lines = [f"{'TOOL'.ljust(width)}KIND         DESCRIPTION"]
     for item in catalog:
-        lines.append(
-            f"{item['name'].ljust(width)}{item['kind'].ljust(13)}{item['description']}"
-        )
+        lines.append(f"{item['name'].ljust(width)}{item['kind'].ljust(13)}{item['description']}")
     lines.append("")
     lines.append(f"{len(catalog)} tool(s)")
     return "\n".join(lines)
@@ -77,9 +76,7 @@ def check_config(config: Config) -> List[Check]:
             )
         )
     else:
-        checks.append(
-            Check("config file", True, "none (built-in defaults)", critical=False)
-        )
+        checks.append(Check("config file", True, "none (built-in defaults)", critical=False))
 
     secrets = Path(config.client_secrets_file).expanduser()
     checks.append(Check("client secrets", secrets.exists(), str(secrets), critical=True))
@@ -89,9 +86,7 @@ def check_config(config: Config) -> List[Check]:
 
     if config.log_file:
         log_path = Path(config.log_file).expanduser()
-        checks.append(
-            Check("log directory", log_path.parent.exists(), str(log_path.parent), critical=False)
-        )
+        checks.append(Check("log directory", log_path.parent.exists(), str(log_path.parent), critical=False))
 
     if config.backup_dir:
         backup = Path(config.backup_dir).expanduser()
@@ -99,9 +94,7 @@ def check_config(config: Config) -> List[Check]:
 
     if config.audit_log:
         audit = Path(config.audit_log).expanduser()
-        checks.append(
-            Check("audit directory", audit.parent.exists(), str(audit.parent), critical=False)
-        )
+        checks.append(Check("audit directory", audit.parent.exists(), str(audit.parent), critical=False))
 
     checks.append(
         Check(
@@ -111,9 +104,7 @@ def check_config(config: Config) -> List[Check]:
             critical=True,
         )
     )
-    checks.append(
-        Check("dry run", True, "enabled" if config.dry_run else "disabled", critical=False)
-    )
+    checks.append(Check("dry run", True, "enabled" if config.dry_run else "disabled", critical=False))
     checks.extend(check_security(config))
     return checks
 
@@ -207,10 +198,7 @@ def check_token(config: Config, refresh: bool = True) -> List[Check]:
             not missing,
             "all configured scopes granted"
             if not missing
-            else (
-                f"missing: {', '.join(sorted(missing))} — delete token.json and "
-                "re-authorize"
-            ),
+            else (f"missing: {', '.join(sorted(missing))} — delete token.json and re-authorize"),
             critical=True,
         )
     )
@@ -397,8 +385,15 @@ def cmd_approvals(args: argparse.Namespace) -> int:
         if action == "show":
             record = store.get(args.approval_id)
             for key in (
-                "id", "status", "tool", "action", "summary",
-                "created_at", "expires_at", "approved_at", "used_at",
+                "id",
+                "status",
+                "tool",
+                "action",
+                "summary",
+                "created_at",
+                "expires_at",
+                "approved_at",
+                "used_at",
             ):
                 if record.get(key):
                     print(f"{key}: {record[key]}")
@@ -444,6 +439,15 @@ def cmd_approvals(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_data(args: argparse.Namespace) -> int:
+    from .lifecycle import purge_transient
+
+    config = load_config()
+    report = purge_transient(config, dry_run=not args.apply)
+    print(report.render())
+    return 1 if report.errors else 0
+
+
 def cmd_version(_: argparse.Namespace) -> int:
     print(__version__)
     return 0
@@ -461,9 +465,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from .logging import setup_logging
 
     logger = setup_logging(config.log_file, level=config.log_level)
-    logger.info(
-        "config file: %s (%s)", config.config_file or "none", config.config_source
-    )
+    logger.info("config file: %s (%s)", config.config_file or "none", config.config_source)
     server = create_server(config, logger)
     options = HttpOptions(
         host=args.host,
@@ -503,38 +505,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor.set_defaults(func=cmd_doctor)
 
-    approvals = subparsers.add_parser(
-        "approvals", help="approve or deny destructive tool calls"
-    )
+    approvals = subparsers.add_parser("approvals", help="approve or deny destructive tool calls")
     approval_sub = approvals.add_subparsers(dest="approval_action", required=True)
-    approval_sub.add_parser("list", help="list pending approvals").set_defaults(
-        func=cmd_approvals
-    )
-    approval_watch = approval_sub.add_parser(
-        "watch", help="open new approvals in the operator's local browser"
-    )
+    approval_sub.add_parser("list", help="list pending approvals").set_defaults(func=cmd_approvals)
+    approval_watch = approval_sub.add_parser("watch", help="open new approvals in the operator's local browser")
     approval_watch.add_argument("--url", metavar="BASE_URL", help="public approval page base URL")
     approval_watch.add_argument(
         "--no-catch-up",
         action="store_true",
         help="only open requests created after startup (skip pending ones)",
     )
-    approval_watch.add_argument(
-        "--no-check", action="store_true", help="skip the /healthz probe of the page URL"
-    )
+    approval_watch.add_argument("--no-check", action="store_true", help="skip the /healthz probe of the page URL")
     approval_watch.add_argument(
         "--print",
         dest="print_only",
         action="store_true",
         help="print links instead of opening a browser",
     )
-    approval_watch.add_argument(
-        "--once", action="store_true", help="process the queue once and exit"
-    )
+    approval_watch.add_argument("--once", action="store_true", help="process the queue once and exit")
     approval_watch.set_defaults(func=cmd_approvals)
-    approval_open = approval_sub.add_parser(
-        "open", help="open one approval page in the operator's browser"
-    )
+    approval_open = approval_sub.add_parser("open", help="open one approval page in the operator's browser")
     approval_open.add_argument("approval_id")
     approval_open.add_argument("--url", metavar="BASE_URL")
     approval_open.set_defaults(func=cmd_approvals)
@@ -553,6 +543,19 @@ def build_parser() -> argparse.ArgumentParser:
     approval_deny.add_argument("approval_id")
     approval_deny.set_defaults(func=cmd_approvals)
 
+    data = subparsers.add_parser("data", help="inspect or purge disposable local state")
+    data_sub = data.add_subparsers(dest="data_action", required=True)
+    purge = data_sub.add_parser(
+        "purge",
+        help="remove expired approvals/operations/plans and old bulk/backup files",
+    )
+    purge.add_argument(
+        "--apply",
+        action="store_true",
+        help="actually delete files; without it the command only reports a dry run",
+    )
+    purge.set_defaults(func=cmd_data)
+
     subparsers.add_parser("version", help="print the version").set_defaults(func=cmd_version)
 
     serve = subparsers.add_parser("serve", help="start the MCP server (stdio or HTTP)")
@@ -561,10 +564,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--profile",
         choices=PROFILES,
         default=None,
-        help=(
-            "tool profile for this run; wins over tool_profile in the config file "
-            "and MCP_TOOL_PROFILE"
-        ),
+        help=("tool profile for this run; wins over tool_profile in the config file and MCP_TOOL_PROFILE"),
     )
     serve.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8765)

@@ -71,6 +71,8 @@ class Config:
     upload_roots: Optional[List[str]] = None
     operation_dir: Optional[str] = None
     operation_ttl: int = 600
+    backup_retention_days: int = 7
+    bulk_retention_days: int = 7
     # Which config file was used ("explicit", "local", "user") and its path;
     # "defaults" means no file was found. Reported by the log and ``doctor``.
     config_file: Optional[str] = None
@@ -96,9 +98,7 @@ def _user_config_dir() -> Path:
             return Path(base) / "workspace-operator"
         return Path(_default_path(".config")) / "workspace-operator"
     if sys.platform == "darwin":
-        return Path(
-            _default_path("Library", "Application Support", "workspace-operator")
-        )
+        return Path(_default_path("Library", "Application Support", "workspace-operator"))
     base = os.environ.get("XDG_CONFIG_HOME") or _default_path(".config")
     return Path(base) / "workspace-operator"
 
@@ -141,17 +141,14 @@ def _load_config_file(path: str) -> Dict[str, Any]:
             import yaml  # type: ignore
         except Exception as exc:  # pragma: no cover - optional dependency
             raise RuntimeError(
-                "YAML config file detected but PyYAML is not installed. "
-                "Install PyYAML or use JSON config."
+                "YAML config file detected but PyYAML is not installed. Install PyYAML or use JSON config."
             ) from exc
         return yaml.safe_load(content) or {}
 
     raise ValueError(f"Unsupported config format: {ext}")
 
 
-def load_config(
-    config_path: Optional[str] = None, tool_profile: Optional[str] = None
-) -> Config:
+def load_config(config_path: Optional[str] = None, tool_profile: Optional[str] = None) -> Config:
     """Resolve settings: explicit file, then lookup, then environment, then defaults.
 
     ``config_path`` (``--config``) wins over ``MCP_CONFIG_FILE``; an explicitly
@@ -197,24 +194,16 @@ def load_config(
     scopes = file_config.get("scopes") or DEFAULT_SCOPES
     scopes = list(scopes)
 
-    google_backend = str(
-        os.environ.get(
-            "MCP_GOOGLE_BACKEND", file_config.get("google_backend", "rest")
-        )
-    ).strip().lower()
+    google_backend = (
+        str(os.environ.get("MCP_GOOGLE_BACKEND", file_config.get("google_backend", "rest"))).strip().lower()
+    )
     if google_backend not in {"rest", "mcp"}:
         raise ValueError("google_backend must be 'rest' or 'mcp'")
 
-    log_level_str = os.environ.get(
-        "GOOGLE_LOG_LEVEL", str(file_config.get("log_level", "INFO"))
-    )
+    log_level_str = os.environ.get("GOOGLE_LOG_LEVEL", str(file_config.get("log_level", "INFO")))
     log_level = getattr(_logging, log_level_str.upper(), _logging.INFO)
 
-    tool_profile = (
-        tool_profile
-        or os.environ.get("MCP_TOOL_PROFILE")
-        or str(file_config.get("tool_profile", "core"))
-    )
+    tool_profile = tool_profile or os.environ.get("MCP_TOOL_PROFILE") or str(file_config.get("tool_profile", "core"))
 
     allowed_tools = _env_list("MCP_ALLOWED_TOOLS") or file_config.get("allowed_tools")
     if allowed_tools is not None:
@@ -228,18 +217,12 @@ def load_config(
     if http_tokens is not None:
         http_tokens = {str(name): str(token) for name, token in dict(http_tokens).items()}
 
-    dry_run = parse_bool(
-        os.environ.get("MCP_DRY_RUN", file_config.get("dry_run", False))
-    )
+    dry_run = parse_bool(os.environ.get("MCP_DRY_RUN", file_config.get("dry_run", False)))
 
-    audit_log = os.environ.get(
-        "MCP_AUDIT_LOG", file_config.get("audit_log")
-    )
+    audit_log = os.environ.get("MCP_AUDIT_LOG", file_config.get("audit_log"))
 
     try:
-        retry_attempts = int(
-            os.environ.get("MCP_RETRY_ATTEMPTS", file_config.get("retry_attempts", 3))
-        )
+        retry_attempts = int(os.environ.get("MCP_RETRY_ATTEMPTS", file_config.get("retry_attempts", 3)))
     except (TypeError, ValueError):
         retry_attempts = 3
 
@@ -261,15 +244,15 @@ def load_config(
     except (TypeError, ValueError):
         approval_ttl = 900
     try:
-        approval_browser_wait = min(45, max(0, int(os.environ.get(
-            "MCP_APPROVAL_BROWSER_WAIT", file_config.get("approval_browser_wait", 0)
-        ))))
+        approval_browser_wait = min(
+            45, max(0, int(os.environ.get("MCP_APPROVAL_BROWSER_WAIT", file_config.get("approval_browser_wait", 0))))
+        )
     except (TypeError, ValueError):
         approval_browser_wait = 0
     try:
-        google_approval_wait = min(120, max(0, int(os.environ.get(
-            "MCP_GOOGLE_APPROVAL_WAIT", file_config.get("google_approval_wait", 45)
-        ))))
+        google_approval_wait = min(
+            120, max(0, int(os.environ.get("MCP_GOOGLE_APPROVAL_WAIT", file_config.get("google_approval_wait", 45))))
+        )
     except (TypeError, ValueError):
         google_approval_wait = 45
     approval_helper_heartbeat = parse_bool(
@@ -278,17 +261,10 @@ def load_config(
             file_config.get("approval_helper_heartbeat", False),
         )
     )
-    bulk_protected_ids = (
-        _env_list("MCP_BULK_PROTECTED_IDS") or bulk_config.get("protected_ids") or []
-    )
-    bulk_protected_patterns = (
-        _env_list("MCP_BULK_PROTECTED_PATTERNS")
-        or bulk_config.get("protected_patterns")
-        or []
-    )
+    bulk_protected_ids = _env_list("MCP_BULK_PROTECTED_IDS") or bulk_config.get("protected_ids") or []
+    bulk_protected_patterns = _env_list("MCP_BULK_PROTECTED_PATTERNS") or bulk_config.get("protected_patterns") or []
     bulk_allow_shared_drives = parse_bool(
-        os.environ.get("MCP_BULK_ALLOW_SHARED_DRIVES", "").strip()
-        or bulk_config.get("allow_shared_drives", False)
+        os.environ.get("MCP_BULK_ALLOW_SHARED_DRIVES", "").strip() or bulk_config.get("allow_shared_drives", False)
     )
 
     upload_roots = _env_list("MCP_UPLOAD_ROOTS") or file_config.get("upload_roots")
@@ -297,11 +273,33 @@ def load_config(
 
     operation_dir = os.environ.get("MCP_OPERATION_DIR", file_config.get("operation_dir"))
     try:
-        operation_ttl = int(
-            os.environ.get("MCP_OPERATION_TTL", file_config.get("operation_ttl", 600))
-        )
+        operation_ttl = int(os.environ.get("MCP_OPERATION_TTL", file_config.get("operation_ttl", 600)))
     except (TypeError, ValueError):
         operation_ttl = 600
+    try:
+        backup_retention_days = max(
+            0,
+            int(
+                os.environ.get(
+                    "MCP_BACKUP_RETENTION_DAYS",
+                    file_config.get("backup_retention_days", 7),
+                )
+            ),
+        )
+    except (TypeError, ValueError):
+        backup_retention_days = 7
+    try:
+        bulk_retention_days = max(
+            0,
+            int(
+                os.environ.get(
+                    "MCP_BULK_RETENTION_DAYS",
+                    file_config.get("bulk_retention_days", 7),
+                )
+            ),
+        )
+    except (TypeError, ValueError):
+        bulk_retention_days = 7
 
     return Config(
         client_secrets_file=client_secrets_file,
@@ -312,9 +310,7 @@ def load_config(
         scopes=scopes,
         log_level=log_level,
         tool_profile=tool_profile,
-        scope_routing=parse_bool(
-            os.environ.get("MCP_SCOPE_ROUTING", file_config.get("scope_routing", True))
-        ),
+        scope_routing=parse_bool(os.environ.get("MCP_SCOPE_ROUTING", file_config.get("scope_routing", True))),
         allow_public_sharing=parse_bool(
             os.environ.get(
                 "MCP_ALLOW_PUBLIC_SHARING",
@@ -343,6 +339,8 @@ def load_config(
         upload_roots=upload_roots,
         operation_dir=operation_dir,
         operation_ttl=operation_ttl,
+        backup_retention_days=backup_retention_days,
+        bulk_retention_days=bulk_retention_days,
         config_file=config_file,
         config_source=source,
         approval_helper_heartbeat=approval_helper_heartbeat,
