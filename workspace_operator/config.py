@@ -56,6 +56,10 @@ class Config:
     approval_dir: Optional[str] = None
     approval_ttl: int = 900
     approval_browser_wait: int = 0
+    # Google's own form elicitation can be answered on the same browser page.
+    # Wait only when a human helper is actually available; 0 returns a pending
+    # approval id instead of blocking the tool call.
+    google_approval_wait: int = 45
     approval_url: Optional[str] = "http://127.0.0.1:8765"
     bulk_max_items: int = 300
     bulk_hard_limit: int = 10000
@@ -75,6 +79,9 @@ class Config:
     # decision only while ``approvals watch`` is demonstrably alive. Off by
     # default so stdio deployments keep the plain approval_id flow.
     approval_helper_heartbeat: bool = False
+    # REST remains the pilot default. ``mcp`` opts supported operations into
+    # Google's managed /mcp/v1 endpoints; errors never silently fall back.
+    google_backend: str = "rest"
 
 
 def _default_path(*parts: str) -> str:
@@ -190,6 +197,14 @@ def load_config(
     scopes = file_config.get("scopes") or DEFAULT_SCOPES
     scopes = list(scopes)
 
+    google_backend = str(
+        os.environ.get(
+            "MCP_GOOGLE_BACKEND", file_config.get("google_backend", "rest")
+        )
+    ).strip().lower()
+    if google_backend not in {"rest", "mcp"}:
+        raise ValueError("google_backend must be 'rest' or 'mcp'")
+
     log_level_str = os.environ.get(
         "GOOGLE_LOG_LEVEL", str(file_config.get("log_level", "INFO"))
     )
@@ -251,6 +266,12 @@ def load_config(
         ))))
     except (TypeError, ValueError):
         approval_browser_wait = 0
+    try:
+        google_approval_wait = min(120, max(0, int(os.environ.get(
+            "MCP_GOOGLE_APPROVAL_WAIT", file_config.get("google_approval_wait", 45)
+        ))))
+    except (TypeError, ValueError):
+        google_approval_wait = 45
     approval_helper_heartbeat = parse_bool(
         os.environ.get(
             "MCP_APPROVAL_HELPER_HEARTBEAT",
@@ -310,6 +331,7 @@ def load_config(
         approval_dir=approval_dir,
         approval_ttl=approval_ttl,
         approval_browser_wait=approval_browser_wait,
+        google_approval_wait=google_approval_wait,
         approval_url=approval_url,
         bulk_max_items=_bulk_int("MCP_BULK_MAX_ITEMS", "max_items", 300),
         bulk_hard_limit=_bulk_int("MCP_BULK_HARD_LIMIT", "hard_limit", 10000),
@@ -324,4 +346,5 @@ def load_config(
         config_file=config_file,
         config_source=source,
         approval_helper_heartbeat=approval_helper_heartbeat,
+        google_backend=google_backend,
     )

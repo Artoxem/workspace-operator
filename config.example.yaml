@@ -23,9 +23,17 @@ log_level: "INFO"
 #   read-only  — only read tools (search, read, list, export)
 # Can also be set via MCP_TOOL_PROFILE.
 tool_profile: "core"
+# Pilot: "mcp" routes calendar list_calendars, Gmail list_labels and Drive
+# search through Google's managed /mcp/v1. Other operations stay on REST.
+# Errors never switch backends implicitly. Env override: MCP_GOOGLE_BACKEND.
+google_backend: "rest"  # rest | mcp
 # approval_dir: "~/.google/approvals"   # optional; this is the default (human approval queue)
 approval_ttl: 900
 approval_url: "http://127.0.0.1:8765"  # browser page base; the published port in Docker
+# Google form elicitation uses the same approval page. Wait only while the
+# browser helper's heartbeat is fresh; 0 returns a pending approval id instead
+# of blocking the tool call. Env override: MCP_GOOGLE_APPROVAL_WAIT.
+google_approval_wait: 45
 # Trust `workspace-operator approvals watch`: a destructive call waits for a
 # decision only while the helper's heartbeat is fresh. Turn on together with
 # MCP_APPROVAL_BROWSER_WAIT when the helper runs on this desktop.

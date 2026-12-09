@@ -405,7 +405,71 @@ def _review_csv(review: Dict[str, Any]) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")
 
 
+def _google_page(record: Dict[str, Any], approval_id: str, secret: str) -> str:
+    status = record.get("status", "?")
+    status_text = {
+        "pending": "Waiting for your Google decision",
+        "approved": "Approved in Google — the agent may continue",
+        "denied": "Denied in Google — nothing was changed",
+        "used": "Confirmation used — the action may already be running",
+    }.get(status, status)
+    display = record.get("google_display") or {}
+    title = _esc(display.get("title") or "Google Workspace confirmation")
+    message = _esc(display.get("message") or "")
+    options = display.get("options") if isinstance(display, dict) else []
+    forms = []
+    persistent = False
+    for option in options or []:
+        if not isinstance(option, dict):
+            continue
+        value = str(option.get("value") or "")
+        label = str(option.get("label") or value)
+        if not value:
+            continue
+        if value.startswith("ALLOW_") and value != "ALLOW_ONCE":
+            persistent = True
+        css = "deny" if value.startswith(("DENY", "CANCEL")) else "approve"
+        forms.append(
+            f"""<form method="post" action="/approvals/{_esc(approval_id)}/google">
+          <input type="hidden" name="k" value="{_esc(secret)}">
+          <button class="{css}" type="submit" name="choice" value="{_esc(value)}">{_esc(label)}</button>
+        </form>"""
+        )
+    action_forms = "".join(forms) if status == "pending" else ""
+    persistent_note = (
+        "<p class='dim'>A persistent choice is stored by Google. "
+        "Workspace Operator's local approval remains one-time.</p>"
+        if persistent
+        else ""
+    )
+    return f"""<!doctype html><meta charset="utf-8"><title>Workspace Operator · Google confirmation</title>
+<style>body{{background:#080b09;color:#93e3a0;font:12.5px/1.35 ui-monospace,"Cascadia Mono","Cascadia Code",Consolas,"Courier New",monospace;max-width:960px;margin:24px auto;padding:0 16px}}
+h1{{font-size:14px;color:#d6ffde;letter-spacing:.1em;text-transform:uppercase;margin:0 0 12px}}
+b{{color:#eaff9c;font-weight:600}} a{{color:#7fd7ff;text-decoration:none}} a:hover{{text-decoration:underline}}
+.card{{border:1px solid #1d3a24;background:#0c120d;padding:12px 14px}}
+p{{margin:4px 0}} .dim{{color:#5c8a64}} .warn{{color:#e6c07b;margin:6px 0 0;padding-left:18px}}
+.message{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:#09100b;border:1px solid #14251a;padding:8px;margin:8px 0}}
+form{{display:inline-block;margin:8px 8px 0 0}} button{{font:inherit;cursor:pointer;padding:4px 14px;border-radius:2px}}
+.approve{{background:#0f2b16;color:#9ef0a8;border:1px solid #2f6b3a}} .deny{{background:#2b1010;color:#f0a8a8;border:1px solid #6b2f2f}}
+.head{{font-size:12.5px}} code{{color:#7fbf8a}}
+</style>
+<h1>Workspace Operator · Google confirmation</h1>
+<div class="card">
+<p>Requested by <b>Google Workspace</b> <span class="dim">· server-side confirmation, not a local approval</span></p>
+<p><span class="dim">request</span> {_esc(record.get("summary", ""))}</p>
+<p><span class="dim">status</span> {_esc(status_text)} · <span class="dim">expires</span> {_esc(record.get("expires_at", ""))}</p>
+<p class="head"><b>{title}</b></p>
+<pre class="message">{message}</pre>
+{persistent_note}
+{action_forms}
+<p class="dim">Choose exactly one of the options supplied by Google. The action runs only after a successful confirmation; denying or closing this page changes nothing.</p>
+<details><summary>Technical details</summary><p class="dim">request {_esc(approval_id)}</p></details>
+</div>"""
+
+
 def _review_page(record: Dict[str, Any], approval_id: str, secret: str, show_all: bool, page: int) -> str:
+    if record.get("kind") == "google_mcp":
+        return _google_page(record, approval_id, secret)
     status = record.get("status", "?")
     status_text = {
         "pending": "Waiting for your decision",
@@ -565,6 +629,10 @@ def build_asgi_app(
                 approval_store.approve(approval_id, actor="web")
             elif action == "deny":
                 approval_store.deny(approval_id, actor="web")
+            elif action == "google":
+                approval_store.choose_google(
+                    approval_id, str(form.get("choice", "")), actor="web"
+                )
             else:
                 return JSONResponse({"error": "not found"}, status_code=404)
         except Exception as exc:

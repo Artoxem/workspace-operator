@@ -4,7 +4,7 @@ import logging
 from typing import List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 
 LABEL_FIELDS = "labels(id,name,type,messageListVisibility,labelListVisibility,messagesTotal)"
 
@@ -15,8 +15,19 @@ def _gmail(config: Config):
 
 def list_labels_handler(config: Config, logger: logging.Logger) -> str:
     try:
-        result = _gmail(config).users().labels().list(userId="me").execute()
-        labels = result.get("labels", [])
+        if config.google_backend == "mcp":
+            result = mcp_call(config, "gmail", "list_labels")
+            labels = [
+                {
+                    "id": item.get("labelId"),
+                    "name": item.get("name"),
+                    "type": "system" if item.get("labelType") == "SYSTEM" else "user",
+                }
+                for item in result.get("labels", [])
+            ]
+        else:
+            result = _gmail(config).users().labels().list(userId="me").execute()
+            labels = result.get("labels", [])
         if not labels:
             return "No labels found."
 
