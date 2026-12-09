@@ -1,7 +1,7 @@
 # Launch package
 
 Copy-paste material for directories and launch posts. Everything here is written
-for the current release, 1.22.5. Update the version in install lines before
+for the current release, 2.10.0. Update the version in install lines before
 posting a newer release.
 
 ## One-liners
@@ -148,7 +148,7 @@ Body:
 > audit log, and 38 tools across Drive, Docs, Sheets, Gmail, Calendar,
 > Tasks, Forms, Apps Script and Postmaster.
 >
-> MIT, Python, 556 tests. Source: https://github.com/Artoxem/workspace-operator
+> MIT, Python, 710 tests. Source: https://github.com/Artoxem/workspace-operator
 
 Post Tuesday–Thursday, 08:00–10:00 US Eastern. Reply to every comment for the
 first three hours.
@@ -188,7 +188,7 @@ Title:
 > Local Google Workspace MCP server: 38 tools, bulk file operations with undo
 
 Angle: local OAuth, no hosted middleman, Docker on loopback, read-only profile,
-what runs where. Link the same repository, mention 556 tests and MIT.
+what runs where. Link the same repository, mention 710 tests and MIT.
 
 ### X / LinkedIn thread
 

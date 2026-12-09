@@ -461,7 +461,7 @@ Something not working? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Tool catalog
 
-39 consolidated tools. The default `core` profile exposes 20; `full` adds formatting, destructive edits, Forms, Postmaster and Script actions.
+38 consolidated tools. The default `core` profile exposes 19; `full` adds formatting, destructive edits, Forms, Postmaster and Script actions.
 
 Call a consolidated tool with an `action`, for example `drive_read(action="metadata", file_id=...)` or `sheets_write(action="append", spreadsheet_id=..., range=..., values=...)`.
 
@@ -560,7 +560,7 @@ server.py                    builds the MCP server and registers the request han
 workspace_operator/
 ├─ toolset/                  typed catalog, action router, scope/profile surface
 │  ├─ models.py              ToolSpec / ActionSpec / Safety / Surface
-│  ├─ catalog.py             39 consolidated tools and action → handler map
+│  ├─ catalog.py             38 consolidated tools and action → handler map
 │  ├─ surface.py             profile + scope filtering
 │  ├─ routing.py             action validation and confirm gate
 │  └─ scopes.py              granted Google scopes from the token file

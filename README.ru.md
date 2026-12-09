@@ -463,7 +463,7 @@ docker run -i --rm \
 
 ## Каталог инструментов
 
-39 consolidated tools. The default `core` profile exposes 20; `full` adds formatting, destructive edits, Forms, Postmaster and Script actions.
+38 consolidated tools. The default `core` profile exposes 19; `full` adds formatting, destructive edits, Forms, Postmaster and Script actions.
 
 Call a consolidated tool with an `action`, for example `drive_read(action="metadata", file_id=...)` or `sheets_write(action="append", spreadsheet_id=..., range=..., values=...)`.
 
