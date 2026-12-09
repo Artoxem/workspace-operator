@@ -69,9 +69,7 @@ class ShapeChangeTests(unittest.TestCase):
         self.assertTrue(is_shape_change(TIMED, "2026-12-22", "2026-12-26"))
 
     def test_all_day_event_becomes_timed(self):
-        self.assertTrue(
-            is_shape_change(ALL_DAY, "2026-12-22T15:00:00+03:00", None)
-        )
+        self.assertTrue(is_shape_change(ALL_DAY, "2026-12-22T15:00:00+03:00", None))
 
     def test_same_shape_needs_no_full_update(self):
         self.assertFalse(is_shape_change(ALL_DAY, "2026-12-22", "2026-12-26"))
@@ -102,6 +100,7 @@ class ShapeChangeTests(unittest.TestCase):
 class GmailEventTests(unittest.TestCase):
     def test_detects_gmail_events(self):
         self.assertTrue(is_gmail_event({"eventType": "fromGmail"}))
+        self.assertTrue(is_gmail_event({"eventType": "FROM_GMAIL"}))
 
     def test_regular_events_are_not_gmail(self):
         self.assertFalse(is_gmail_event({}))

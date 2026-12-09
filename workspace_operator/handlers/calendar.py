@@ -6,6 +6,7 @@ from ..config import Config
 from ..google_clients import api_client, mcp_call
 from ..security import validate_email
 from ..text import clean_text
+from .calendar_mcp import create_event_arguments
 from .calendar_times import build_event_time, calendar_time_zone, needs_time_zone
 
 
@@ -46,10 +47,7 @@ def _format_event_line(event: dict) -> str:
     elif start_dt and end_dt and start_dt.date() == end_dt.date():
         when = f"{start_label}–{end_dt.strftime('%H:%M')} ({_offset(start_dt)})"
     elif start_dt and end_dt:
-        when = (
-            f"{start_label} ({_offset(start_dt)}) → "
-            f"{end_label} ({_offset(end_dt)})"
-        )
+        when = f"{start_label} ({_offset(start_dt)}) → {end_label} ({_offset(end_dt)})"
     else:
         when = f"{start_label} → {end_label}"
 
@@ -81,7 +79,7 @@ def list_events_handler(
             )
             events = events_result.get("events", [])
         else:
-            service = api_client(config, 'calendar', 'v3')
+            service = api_client(config, "calendar", "v3")
 
             events_result = (
                 service.events()
@@ -106,10 +104,6 @@ def list_events_handler(
         return f"Error listing events: {str(e)}"
 
 
-
-
-
-
 def calendar_create_meeting_handler(
     config: Config,
     logger: logging.Logger,
@@ -130,30 +124,36 @@ def calendar_create_meeting_handler(
                 "To proceed, call again with confirm=True."
             )
 
-        service = api_client(config, 'calendar', 'v3')
+        valid_attendees = [a for a in attendees or [] if validate_email(a)]
+        if config.google_backend == "mcp":
+            created = mcp_call(
+                config,
+                "calendar",
+                "create_event",
+                create_event_arguments(
+                    summary,
+                    start_time,
+                    end_time,
+                    valid_attendees,
+                    description,
+                    location,
+                ),
+                logger=logger,
+            )
+        else:
+            service = api_client(config, "calendar", "v3")
+            time_zone = calendar_time_zone(service, "primary") if needs_time_zone(start_time, end_time) else None
+            event: dict = {
+                "summary": summary,
+                "description": description,
+                "location": location,
+                "start": build_event_time(start_time, time_zone),
+                "end": build_event_time(end_time, time_zone),
+            }
+            if valid_attendees:
+                event["attendees"] = [{"email": a} for a in valid_attendees]
 
-        time_zone = (
-            calendar_time_zone(service, "primary")
-            if needs_time_zone(start_time, end_time)
-            else None
-        )
-        event: dict = {
-            "summary": summary,
-            "description": description,
-            "location": location,
-            "start": build_event_time(start_time, time_zone),
-            "end": build_event_time(end_time, time_zone),
-        }
-        if attendees:
-            event["attendees"] = [
-                {"email": a} for a in attendees if validate_email(a)
-            ]
-
-        created = (
-            service.events()
-            .insert(calendarId="primary", body=event, sendUpdates="all")
-            .execute()
-        )
+            created = service.events().insert(calendarId="primary", body=event, sendUpdates="all").execute()
         logger.info("Meeting created: %s", created.get("id"))
         return (
             f"✅ Meeting created: {clean_text(created.get('summary')) or summary}\n"
@@ -171,7 +171,7 @@ def list_calendars_handler(config: Config, logger: logging.Logger) -> str:
             result = mcp_call(config, "calendar", "list_calendars")
             items = result.get("calendars", [])
         else:
-            service = api_client(config, 'calendar', 'v3')
+            service = api_client(config, "calendar", "v3")
             result = service.calendarList().list().execute()
             items = result.get("items", [])
         if not items:
@@ -199,7 +199,13 @@ def move_event_handler(
         if not event_id or not destination_calendar_id:
             return "Error: event_id and destination_calendar_id are required."
 
-        service = api_client(config, 'calendar', 'v3')
+        if config.google_backend == "mcp":
+            return (
+                "Error moving event: Google Calendar MCP does not provide move_event. "
+                "Use google_backend=rest only for an eligible internal legacy deployment."
+            )
+
+        service = api_client(config, "calendar", "v3")
         event = (
             service.events()
             .move(
@@ -234,16 +240,23 @@ def set_event_color_handler(
         if not value.isdigit() or not 1 <= int(value) <= 11:
             return "Error: color_id must be a string from 1 to 11."
 
-        service = api_client(config, 'calendar', 'v3')
-        event = (
-            service.events()
-            .patch(calendarId=calendar_id, eventId=event_id, body={"colorId": value})
-            .execute()
-        )
+        if config.google_backend == "mcp":
+            event = mcp_call(
+                config,
+                "calendar",
+                "update_event",
+                {
+                    "calendarId": calendar_id,
+                    "eventId": event_id,
+                    "colorId": value,
+                    "notificationLevel": "NONE",
+                },
+                logger=logger,
+            )
+        else:
+            service = api_client(config, "calendar", "v3")
+            event = service.events().patch(calendarId=calendar_id, eventId=event_id, body={"colorId": value}).execute()
         logger.info("Event %s colour set to %s", event_id, value)
-        return (
-            f"Event colour set to {value}: "
-            f"{clean_text(event.get('summary')) or event_id}"
-        )
+        return f"Event colour set to {value}: {clean_text(event.get('summary')) or event_id}"
     except Exception as e:
         return f"Error setting event colour: {str(e)}"

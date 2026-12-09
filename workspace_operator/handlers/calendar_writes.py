@@ -9,8 +9,9 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from ..config import Config
-from ..google_clients import api_client
+from ..google_clients import api_client, mcp_call
 from ..text import clean_text
+from .calendar_mcp import notification_level, update_event_arguments
 from .calendar_times import (
     build_event_time,
     calendar_time_zone,
@@ -94,31 +95,21 @@ def is_shape_change(
     shape, even though the value itself is valid; the conversion has to go
     through a full `events.update` instead.
     """
-    if start_time is not None and is_date_only(start_time) != _stored_all_day(
-        event.get("start", {})
-    ):
+    if start_time is not None and is_date_only(start_time) != _stored_all_day(event.get("start", {})):
         return True
-    if end_time is not None and is_date_only(end_time) != _stored_all_day(
-        event.get("end", {})
-    ):
+    if end_time is not None and is_date_only(end_time) != _stored_all_day(event.get("end", {})):
         return True
     return False
 
 
-def build_full_event_body(
-    event: Dict[str, Any], patch: Dict[str, Any]
-) -> Dict[str, Any]:
+def build_full_event_body(event: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
     """Merge a patch into the stored event for `events.update`.
 
     The read-only fields Google owns are dropped so the body can be sent back
     unchanged; every other property (colour, reminders, guests, ...) survives
     the round trip.
     """
-    body = {
-        key: value
-        for key, value in event.items()
-        if key not in READ_ONLY_EVENT_FIELDS
-    }
+    body = {key: value for key, value in event.items() if key not in READ_ONLY_EVENT_FIELDS}
     body.update(patch)
     return body
 
@@ -131,7 +122,8 @@ def is_gmail_event(event: Dict[str, Any]) -> bool:
     delete plus a fresh event can change them, so callers get that advice
     instead of a bare HTTP error.
     """
-    return str(event.get("eventType") or "").strip().lower() == "fromgmail"
+    event_type = str(event.get("eventType") or "").strip().lower()
+    return event_type.replace("_", "").replace("-", "") == "fromgmail"
 
 
 def gmail_event_error() -> str:
@@ -143,9 +135,7 @@ def gmail_event_error() -> str:
     )
 
 
-def set_attendee_response(
-    event: Dict[str, Any], self_email: str, response: str
-) -> tuple[List[Dict[str, Any]], bool]:
+def set_attendee_response(event: Dict[str, Any], self_email: str, response: str) -> tuple[List[Dict[str, Any]], bool]:
     """Return an attendee list with self's responseStatus set.
 
     The second value reports whether the calendar owner is on the guest list.
@@ -161,7 +151,7 @@ def set_attendee_response(
 
 
 def _service(config: Config):
-    return api_client(config, 'calendar', 'v3')
+    return api_client(config, "calendar", "v3")
 
 
 def calendar_update_event_handler(
@@ -178,19 +168,56 @@ def calendar_update_event_handler(
     send_updates: str = "none",
 ) -> str:
     try:
+        if config.google_backend == "mcp":
+            notify = str(send_updates or "none")
+            if notify not in SEND_UPDATES:
+                return f"Error: send_updates must be one of {', '.join(sorted(SEND_UPDATES))}."
+            # UTC is only a validation placeholder; the MCP adapter omits it so
+            # Google resolves offset-less values in the user's calendar zone.
+            body = build_event_patch(
+                summary,
+                start_time,
+                end_time,
+                description,
+                location,
+                attendees,
+                time_zone="UTC",
+            )
+            if not body:
+                return (
+                    "Error: nothing to update — pass at least one of summary, "
+                    "start_time, end_time, description, location, attendees."
+                )
+            current_mcp: Dict[str, Any] = {}
+            if any(field in body for field in ("summary", "start", "end", "attendees")):
+                current_mcp = mcp_call(
+                    config,
+                    "calendar",
+                    "get_event",
+                    {"calendarId": calendar_id, "eventId": event_id},
+                    logger=logger,
+                )
+                if is_gmail_event(current_mcp):
+                    return gmail_event_error()
+            updated = mcp_call(
+                config,
+                "calendar",
+                "update_event",
+                update_event_arguments(current_mcp, body, calendar_id, event_id, notify),
+                logger=logger,
+            )
+            logger.info("Event updated: %s fields=%s", event_id, ",".join(sorted(body)))
+            return (
+                f"Event updated: {clean_text(updated.get('summary')) or event_id}\n"
+                f"ID: {updated.get('id')} | fields: {', '.join(sorted(body))}\n"
+                f"{updated.get('htmlLink', '')}"
+            )
+
         service = _service(config)
-        time_zone = (
-            calendar_time_zone(service, calendar_id)
-            if needs_time_zone(start_time, end_time)
-            else None
-        )
+        time_zone = calendar_time_zone(service, calendar_id) if needs_time_zone(start_time, end_time) else None
         current: Optional[Dict[str, Any]] = None
         if start_time is not None or end_time is not None or summary is not None:
-            current = (
-                service.events()
-                .get(calendarId=calendar_id, eventId=event_id)
-                .execute()
-            )
+            current = service.events().get(calendarId=calendar_id, eventId=event_id).execute()
             if is_gmail_event(current):
                 return gmail_event_error()
         body = build_event_patch(
@@ -261,10 +288,21 @@ def calendar_delete_event_handler(
         if notify not in SEND_UPDATES:
             return f"Error: send_updates must be one of {', '.join(sorted(SEND_UPDATES))}."
 
-        service = _service(config)
-        service.events().delete(
-            calendarId=calendar_id, eventId=event_id, sendUpdates=notify
-        ).execute()
+        if config.google_backend == "mcp":
+            mcp_call(
+                config,
+                "calendar",
+                "delete_event",
+                {
+                    "calendarId": calendar_id,
+                    "eventId": event_id,
+                    "notificationLevel": notification_level(notify),
+                },
+                logger=logger,
+            )
+        else:
+            service = _service(config)
+            service.events().delete(calendarId=calendar_id, eventId=event_id, sendUpdates=notify).execute()
 
         logger.info("Event deleted: %s", event_id)
         return f"Event {event_id} deleted from calendar '{calendar_id}'."
@@ -297,24 +335,35 @@ def calendar_respond_to_invite_handler(
         if notify not in SEND_UPDATES:
             return f"Error: send_updates must be one of {', '.join(sorted(SEND_UPDATES))}."
 
-        service = _service(config)
-        entry = service.calendarList().get(calendarId=calendar_id).execute()
-        self_email = entry.get("id") or ""
-
-        event = service.events().get(calendarId=calendar_id, eventId=event_id).execute()
-        attendees, found = set_attendee_response(event, self_email, answer)
-        if not found:
-            return (
-                f"Error: {self_email or 'your account'} is not on the guest list "
-                f"of event {event_id}."
+        if config.google_backend == "mcp":
+            event = mcp_call(
+                config,
+                "calendar",
+                "respond_to_event",
+                {
+                    "calendarId": calendar_id,
+                    "eventId": event_id,
+                    "responseStatus": answer,
+                    "notificationLevel": notification_level(notify),
+                },
+                logger=logger,
             )
+        else:
+            service = _service(config)
+            entry = service.calendarList().get(calendarId=calendar_id).execute()
+            self_email = entry.get("id") or ""
 
-        service.events().patch(
-            calendarId=calendar_id,
-            eventId=event_id,
-            body={"attendees": attendees},
-            sendUpdates=notify,
-        ).execute()
+            event = service.events().get(calendarId=calendar_id, eventId=event_id).execute()
+            attendees, found = set_attendee_response(event, self_email, answer)
+            if not found:
+                return f"Error: {self_email or 'your account'} is not on the guest list of event {event_id}."
+
+            service.events().patch(
+                calendarId=calendar_id,
+                eventId=event_id,
+                body={"attendees": attendees},
+                sendUpdates=notify,
+            ).execute()
 
         logger.info("Invite %s: %s", event_id, answer)
         return (
