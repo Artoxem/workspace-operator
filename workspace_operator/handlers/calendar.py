@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from ..config import Config
@@ -63,20 +63,37 @@ def list_events_handler(
     config: Config, logger: logging.Logger, calendar_id: str = "primary", max_results: int = 10
 ) -> str:
     try:
-        service = api_client(config, 'calendar', 'v3')
-
-        events_result = (
-            service.events()
-            .list(
-                calendarId=calendar_id,
-                timeMin=datetime.now(timezone.utc).isoformat(),
-                maxResults=max_results,
-                singleEvents=True,
-                orderBy="startTime",
+        if config.google_backend == "mcp":
+            now = datetime.now(timezone.utc)
+            events_result = mcp_call(
+                config,
+                "calendar",
+                "list_events",
+                {
+                    "calendarId": calendar_id,
+                    "startTime": now.isoformat(),
+                    "endTime": (now + timedelta(days=365)).isoformat(),
+                    "pageSize": max(1, min(int(max_results), 250)),
+                    "orderBy": "startTime",
+                },
+                logger=logger,
             )
-            .execute()
-        )
-        events = events_result.get("items", [])
+            events = events_result.get("events", [])
+        else:
+            service = api_client(config, 'calendar', 'v3')
+
+            events_result = (
+                service.events()
+                .list(
+                    calendarId=calendar_id,
+                    timeMin=datetime.now(timezone.utc).isoformat(),
+                    maxResults=max_results,
+                    singleEvents=True,
+                    orderBy="startTime",
+                )
+                .execute()
+            )
+            events = events_result.get("items", [])
 
         if not events:
             return "No upcoming events found."
