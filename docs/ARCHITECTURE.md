@@ -104,8 +104,8 @@ you forgot:
 4. its action in `workspace_operator/toolset/catalog.py` (scopes, `confirm`, `approval`).
 
 Then update the surface documentation: [docs/TOOLS_REFERENCE.md](TOOLS_REFERENCE.md) and
-`docs/ru/TOOLS_REFERENCE.md`, plus the tool tables in [README.md](../README.md) and
-`README.ru.md`. Regenerate the golden snapshots only for an intentional change:
+the tool table in [README.md](../README.md). Regenerate the golden snapshots only for an
+intentional change:
 `UPDATE_GOLDEN=1 python -m pytest tests/test_handler_dispatch.py` (and
 `tests/test_definitions.py` when a definition changed). JSON files ship only when they are
 listed in `[tool.setuptools.package-data]`; `definitions/*.json` is already covered, and

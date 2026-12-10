@@ -56,7 +56,7 @@ def markdown_files():
 
 class ToolCatalogTests(unittest.TestCase):
     def test_readme_lists_every_tool(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             text = read(rel)
             missing = [
                 name
@@ -67,7 +67,7 @@ class ToolCatalogTests(unittest.TestCase):
                 self.assertEqual(missing, [], f"undocumented in {rel}: {missing}")
 
     def test_reference_lists_every_tool(self):
-        for rel in ("docs/TOOLS_REFERENCE.md", "docs/ru/TOOLS_REFERENCE.md"):
+        for rel in ("docs/TOOLS_REFERENCE.md",):
             text = read(rel)
             missing = [
                 name
@@ -86,19 +86,11 @@ class ToolCatalogTests(unittest.TestCase):
         )
         self.assertEqual(sorted(table), sorted(TOOL_NAMES))
 
-    def test_russian_readme_tool_table_is_exact(self):
-        table = re.findall(
-            r"^\| `([a-z_]+)` \| (?:read|write|destructive) \|",
-            read("README.ru.md"),
-            re.M,
-        )
-        self.assertEqual(sorted(table), sorted(TOOL_NAMES))
-
     def test_reference_prompt_table_is_exact(self):
         from workspace_operator.server import _prompts
 
         expected = sorted(p.name for p in _prompts())
-        for rel in ("docs/TOOLS_REFERENCE.md", "docs/ru/TOOLS_REFERENCE.md"):
+        for rel in ("docs/TOOLS_REFERENCE.md",):
             text = read(rel)
             start = text.index("## Prompts")
             end = text.find("\n## ", start + 1)
@@ -109,21 +101,18 @@ class ToolCatalogTests(unittest.TestCase):
 
     def test_readme_tool_count(self):
         self.assertIn(f"**{TOTAL} tools", read("README.md"))
-        self.assertIn(f"**{TOTAL} инструментов", read("README.ru.md"))
         self.assertIn(f"tools-{TOTAL}-informational", read("README.md"))
 
 
 class DocumentationCoverageTests(unittest.TestCase):
     def test_troubleshooting_exists_and_is_linked(self):
-        for rel in ("docs/TROUBLESHOOTING.md", "docs/ru/TROUBLESHOOTING.md"):
+        for rel in ("docs/TROUBLESHOOTING.md",):
             self.assertIn("/healthz", read(rel), rel)
             self.assertIn("421", read(rel), rel)
         self.assertIn("docs/TROUBLESHOOTING.md", read("README.md"))
-        self.assertIn("docs/ru/TROUBLESHOOTING.md", read("README.ru.md"))
 
     def test_readme_states_limitations(self):
         self.assertIn("## Limitations", read("README.md"))
-        self.assertIn("## Ограничения", read("README.ru.md"))
 
     def test_security_lists_every_env_override(self):
         names = [
@@ -134,7 +123,7 @@ class DocumentationCoverageTests(unittest.TestCase):
             "GOOGLE_TOKEN_FILE", "GOOGLE_BACKUP_DIR", "GOOGLE_LOG_FILE",
             "GOOGLE_LOG_LEVEL",
         ]
-        for rel in ("docs/SECURITY.md", "docs/ru/SECURITY.md"):
+        for rel in ("docs/SECURITY.md",):
             text = read(rel)
             missing = [name for name in names if name not in text]
             with self.subTest(file=rel):
@@ -142,7 +131,6 @@ class DocumentationCoverageTests(unittest.TestCase):
 
     def test_doctor_offline_is_documented(self):
         self.assertIn("--offline", read("README.md"))
-        self.assertIn("--offline", read("README.ru.md"))
 
 
 class DockerTests(unittest.TestCase):
@@ -172,7 +160,7 @@ class DockerTests(unittest.TestCase):
         self.assertRegex(read("Dockerfile"), r"pip install[^\n]*--no-deps \.")
 
     def test_readme_documents_ghcr(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             self.assertIn("ghcr.io/artoxem/workspace-operator", read(rel))
 
 
@@ -181,7 +169,7 @@ class PromptCatalogTests(unittest.TestCase):
         from workspace_operator.server import _prompts
 
         names = [prompt.name for prompt in _prompts()]
-        for rel in ("README.md", "README.ru.md", "docs/TOOLS_REFERENCE.md", "docs/ru/TOOLS_REFERENCE.md"):
+        for rel in ("README.md", "docs/TOOLS_REFERENCE.md"):
             text = read(rel)
             missing = [name for name in names if f"`{name}`" not in text]
             with self.subTest(file=rel):
@@ -220,20 +208,15 @@ class ProfileCountTests(unittest.TestCase):
         for label, value in (("read-only", READ_ONLY), ("external", EXTERNAL), ("internal", TOTAL)):
             self.assertIn(f"| `{label}` | {value} |", text)
 
-    def test_russian_readme_profile_table(self):
-        text = read("README.ru.md")
-        for label, value in (("read-only", READ_ONLY), ("external", EXTERNAL), ("internal", TOTAL)):
-            self.assertIn(f"| `{label}` | {value} |", text)
-
     def test_security_docs(self):
-        for rel in ("docs/SECURITY.md", "docs/ru/SECURITY.md"):
+        for rel in ("docs/SECURITY.md",):
             text = read(rel)
             for label, value in (("read-only", READ_ONLY), ("external", EXTERNAL), ("internal", TOTAL)):
                 with self.subTest(file=rel, profile=label):
                     self.assertIn(f"| `{label}` | {value} |", text)
 
     def test_tools_reference_docs(self):
-        for rel in ("docs/TOOLS_REFERENCE.md", "docs/ru/TOOLS_REFERENCE.md"):
+        for rel in ("docs/TOOLS_REFERENCE.md",):
             text = read(rel)
             with self.subTest(file=rel):
                 self.assertIn(f"| `external` | {EXTERNAL} |", text)
@@ -323,7 +306,7 @@ class ConfigExampleTests(unittest.TestCase):
                 self.assertIn(key, data)
 
     def test_readme_documents_operations(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             text = read(rel)
             with self.subTest(file=rel):
                 self.assertIn("python -m workspace_operator doctor", text)
@@ -339,7 +322,7 @@ class ConfigExampleTests(unittest.TestCase):
         self.assertIn("starlette", requirements)
 
     def test_readme_documents_http(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             text = read(rel)
             with self.subTest(file=rel):
                 self.assertIn("--http", text)
@@ -394,34 +377,31 @@ class ReadmeStructureTests(unittest.TestCase):
         return anchors
 
     def test_readmes_stay_short(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             lines = len(read(rel).splitlines())
             with self.subTest(file=rel):
                 self.assertLessEqual(lines, 380, f"{rel} grew to {lines} lines; move detail to docs/")
 
-    def test_readme_structure_matches_translation(self):
-        self.assertEqual(self.headings("README.md"), self.headings("README.ru.md"))
-
     def test_readme_states_current_version(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             with self.subTest(file=rel):
                 self.assertIn(__version__, read(rel))
 
     def test_readme_tool_table_has_no_duplicates(self):
         pattern = r"^\| " + self.TICK + r"([a-z_]+)" + self.TICK + r" \| (?:read|write|destructive) \|"
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             rows = re.findall(pattern, read(rel), re.M)
             with self.subTest(file=rel):
                 self.assertEqual(len(rows), len(set(rows)), f"duplicate tool rows in {rel}")
 
     def test_what_you_get_adds_up(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             text = read(rel)
             section_start = None
             for i in range(len(text)):
                 if text.startswith("## ", i):
                     title = text[i + 3:].split("\n", 1)[0]
-                    if title in ("What you get", "Что внутри"):
+                    if title in ("What you get",):
                         section_start = i
                         break
             self.assertIsNotNone(section_start, f"no what-you-get section in {rel}")
@@ -433,7 +413,7 @@ class ReadmeStructureTests(unittest.TestCase):
 
     def test_relative_doc_links_have_real_anchors(self):
         broken = []
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             base = ROOT / rel
             for target in re.findall(r"\]\(([^)\s]+#[^)\s]+)\)", base.read_text(encoding="utf-8")):
                 path, _, anchor = target.partition("#")
@@ -447,7 +427,7 @@ class ReadmeStructureTests(unittest.TestCase):
         self.assertEqual(broken, [], f"broken anchors: {broken}")
 
     def test_images_use_absolute_urls(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             text = read(rel)
             relative = [
                 image
@@ -458,18 +438,16 @@ class ReadmeStructureTests(unittest.TestCase):
                 self.assertEqual(relative, [], f"relative images break PyPI: {relative}")
 
     def test_no_stale_claims(self):
-        for rel in ("README.md", "README.ru.md"):
+        for rel in ("README.md",):
             text = read(rel)
-            for stale in ("556 unit", "556 тестов", "104 handlers", "/mcp/full"):
+            for stale in ("556 unit", "104 handlers", "/mcp/full"):
                 with self.subTest(file=rel, stale=stale):
                     self.assertNotIn(stale, text)
 
     def test_moved_docs_exist_and_are_linked(self):
         for rel in (
             "docs/DOCKER.md",
-            "docs/ru/DOCKER.md",
             "docs/COMPARISON.md",
-            "docs/ru/COMPARISON.md",
             "docs/ARCHITECTURE.md",
             "CONTRIBUTING.md",
         ):
@@ -477,12 +455,22 @@ class ReadmeStructureTests(unittest.TestCase):
                 self.assertTrue((ROOT / rel).exists(), rel)
         for rel, needles in (
             ("README.md", ("docs/DOCKER.md", "docs/COMPARISON.md", "docs/ARCHITECTURE.md", "CONTRIBUTING.md")),
-            ("README.ru.md", ("docs/ru/DOCKER.md", "docs/ru/COMPARISON.md")),
         ):
             text = read(rel)
             for needle in needles:
                 with self.subTest(file=rel, needle=needle):
                     self.assertIn(needle, text)
+
+
+    def test_documentation_is_english_only(self):
+        self.assertFalse((ROOT / "README.ru.md").exists(), "README.ru.md was retired")
+        self.assertFalse((ROOT / "docs" / "ru").exists(), "docs/ru was retired")
+        offenders = []
+        for path in markdown_files():
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            if "README.ru.md" in text or "docs/ru/" in text:
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], f"Russian documentation links are retired: {offenders}")
 
 
 if __name__ == "__main__":

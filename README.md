@@ -16,8 +16,6 @@ Drive · Docs · Sheets · Gmail · Calendar · Tasks · Forms · Apps Script �
 [![Downloads](https://static.pepy.tech/badge/workspace-operator-mcp)](https://pepy.tech/projects/workspace-operator-mcp)
 [![GitHub stars](https://img.shields.io/github/stars/Artoxem/workspace-operator?style=social)](https://github.com/Artoxem/workspace-operator/stargazers)
 
-[English](README.md) · [Русский](README.ru.md)
-
 <!-- mcp-name: io.github.Artoxem/workspace-operator -->
 
 </div>
@@ -268,26 +266,28 @@ python -m ruff check workspace_operator tests
 python -m mypy
 ```
 
-CI runs pytest on Linux and Windows (Python 3.10, 3.12, 3.13), ruff, mypy, bandit and a `pip-audit` dependency audit; the PyPI and Docker publish workflows depend on it. The documentation tables and relative links are pinned by tests, so a new tool must be added to [docs/TOOLS_REFERENCE.md](docs/TOOLS_REFERENCE.md) and both READMEs.
+CI runs pytest on Linux and Windows (Python 3.10, 3.12, 3.13), ruff, mypy, bandit and a `pip-audit` dependency audit; the PyPI and Docker publish workflows depend on it. The documentation tables and relative links are pinned by tests, so a new tool must be added to [docs/TOOLS_REFERENCE.md](docs/TOOLS_REFERENCE.md) and to the tool catalog table in [README.md](README.md#tool-catalog).
 
 ## Documentation
 
-| English | Русский | Covers |
-|---|---|---|
-| [AUTH_SETUP.md](docs/AUTH_SETUP.md) | [AUTH_SETUP.md](docs/ru/AUTH_SETUP.md) | Google OAuth setup, step by step |
-| [DOCKER.md](docs/DOCKER.md) | [DOCKER.md](docs/ru/DOCKER.md) | Compose, `docker run`, mounts, ports |
-| [TOOLS_REFERENCE.md](docs/TOOLS_REFERENCE.md) | [TOOLS_REFERENCE.md](docs/ru/TOOLS_REFERENCE.md) | Every tool, action, resource and prompt |
-| [SECURITY.md](docs/SECURITY.md) | [SECURITY.md](docs/ru/SECURITY.md) | Scopes, profiles, HTTP hardening, secrets |
-| [APPROVALS.md](docs/APPROVALS.md) | [APPROVALS.md](docs/ru/APPROVALS.md) | Human approval flow and the browser page |
-| [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | [TROUBLESHOOTING.md](docs/ru/TROUBLESHOOTING.md) | Symptom → cause → fix, including Docker |
-| [IDE_SETUP.md](docs/IDE_SETUP.md) | [IDE_SETUP.md](docs/ru/IDE_SETUP.md) | Claude Desktop, Cursor, Windsurf, VS Code, Antigravity |
-| [PROFILES.md](docs/PROFILES.md) | [PROFILES.md](docs/ru/PROFILES.md) | Choosing read-only/external/internal |
-| [COMPARISON.md](docs/COMPARISON.md) | [COMPARISON.md](docs/ru/COMPARISON.md) | Workspace Operator vs Google's remote MCP server |
-| [MIGRATION_2.0.md](docs/MIGRATION_2.0.md) | [MIGRATION_2.0.md](docs/ru/MIGRATION_2.0.md) | 1.x → 2.x mapping |
-| [VERSIONS.md](docs/VERSIONS.md) | — | Version history |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | — | Module map, call path, design rules |
-| [LEARN.md](LEARN.md) | — | How this server was built |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | — | Development setup and tests |
+| Document | Covers |
+|---|---|
+| [AUTH_SETUP.md](docs/AUTH_SETUP.md) | Google OAuth setup, step by step |
+| [DOCKER.md](docs/DOCKER.md) | Compose, `docker run`, mounts, ports |
+| [TOOLS_REFERENCE.md](docs/TOOLS_REFERENCE.md) | Every tool, action, resource and prompt |
+| [SECURITY.md](docs/SECURITY.md) | Scopes, profiles, HTTP hardening, secrets |
+| [APPROVALS.md](docs/APPROVALS.md) | Human approval flow and the browser page |
+| [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Symptom → cause → fix, including Docker |
+| [IDE_SETUP.md](docs/IDE_SETUP.md) | Claude Desktop, Cursor, Windsurf, VS Code, Antigravity |
+| [PROFILES.md](docs/PROFILES.md) | Choosing read-only/external/internal |
+| [COMPARISON.md](docs/COMPARISON.md) | Workspace Operator vs Google's remote MCP server |
+| [MIGRATION_2.0.md](docs/MIGRATION_2.0.md) | 1.x → 2.x mapping |
+| [VERSIONS.md](docs/VERSIONS.md) | Version history |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module map, call path, design rules |
+| [LEARN.md](LEARN.md) | How this server was built |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup and tests |
+
+The documentation is written in English. Translations are not maintained as separate copies: an MCP client can translate any page on request, and a second copy would only drift.
 
 ## License and responsibility
 

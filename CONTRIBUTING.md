@@ -62,25 +62,29 @@ The PyPI release build runs [scripts/pypi_readme.py](scripts/pypi_readme.py) bef
 links and images in `README.md` to absolute GitHub URLs. The committed README keeps its
 relative links.
 
+## Documentation language
+
+The documentation is **English-only** on purpose. Translations are not maintained as
+separate files: an MCP client can translate any page on request, and a second copy only
+drifts from the English source. Do not add `README.<lang>.md` or `docs/<lang>/` mirrors.
+
 ## Documentation is tested
 
 [tests/test_docs.py](tests/test_docs.py) pins the docs to the code, so changing the tool
 surface fails the suite until the docs follow:
 
-- every catalog tool name appears in `README.md`, `README.ru.md`,
-  `docs/TOOLS_REFERENCE.md` and `docs/ru/TOOLS_REFERENCE.md`;
-- the README tool tables match the catalog exactly, and the prompt tables match
-  `definitions/prompts.json`;
+- every catalog tool name appears in `README.md` and `docs/TOOLS_REFERENCE.md`;
+- the README tool table matches the catalog exactly, and the prompt table in
+  `docs/TOOLS_REFERENCE.md` matches `definitions/prompts.json`;
 - counts stay in sync: `**38 tools`, the `tools-38` badge and the profile rows
-  (`read-only` 8, `external` 21, `internal` 38) in both READMEs, `docs/SECURITY.md`,
-  `docs/TOOLS_REFERENCE.md`, their Russian mirrors and `antigravity/README.md`;
-- relative links and `path#anchor` targets resolve, images use absolute URLs, READMEs
-  stay under 380 lines and structurally identical, and the `security` CI job keeps its
+  (`read-only` 8, `external` 21, `internal` 38) in `README.md`, `docs/SECURITY.md`,
+  `docs/TOOLS_REFERENCE.md` and `antigravity/README.md`;
+- relative links and `path#anchor` targets resolve, images use absolute URLs, the README
+  stays under 380 lines with a stable section structure, and `security` CI keeps its
   scanner and install steps.
 
-So update `README.md`, `README.ru.md`, `docs/TOOLS_REFERENCE.md` and
-`docs/ru/TOOLS_REFERENCE.md` in the same pull request; for a user-facing option or
-environment variable update `docs/SECURITY.md` and `docs/ru/SECURITY.md` too.
+So update `README.md` and `docs/TOOLS_REFERENCE.md` in the same pull request; for a
+user-facing option or environment variable update `docs/SECURITY.md` too.
 
 ## Golden snapshots
 
@@ -99,8 +103,8 @@ Review the snapshot diff before committing: it is the change clients and handler
 
 Four places must agree: the handler (plus its re-export in `handlers/__init__.py`), the
 schema in `definitions/<domain>.json` and its name in `order.json`, the route in
-`dispatch.py`, and the action in `toolset/catalog.py`. Then update both READMEs and
-`docs/TOOLS_REFERENCE.md` (+ Russian) and regenerate the snapshots above. The full
+`dispatch.py`, and the action in `toolset/catalog.py`. Then update `README.md` and
+`docs/TOOLS_REFERENCE.md` and regenerate the snapshots above. The full
 checklist, including the `[tool.setuptools.package-data]` note, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#adding-a-tool-or-action).
 
@@ -110,7 +114,7 @@ checklist, including the `[tool.setuptools.package-data]` note, is in
 - Add or update tests for behaviour changes and never weaken an existing test to make a
   pull request pass.
 - Run the commands above locally; CI must be green.
-- Update the docs above in the same change and keep the Russian mirror current.
+- Update the docs above in the same change.
 - Never commit `config.yaml`, `token.json`, OAuth client secrets, `.env` or audit logs;
   keep examples synthetic.
 
