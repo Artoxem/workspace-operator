@@ -68,3 +68,5 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Bandit
         run: python -m bandit -c pyproject.toml -r workspace_operator
+      - name: Dependency audit
+        run: python -m pip_audit

@@ -51,11 +51,11 @@ screen. You need both.
 | Drive MCP API (`drivemcp.googleapis.com`) | Drive through MCP |
 | Docs MCP API (`docsmcp.googleapis.com`) | Docs through MCP |
 | Sheets MCP API (`sheetsmcp.googleapis.com`) | Sheets through MCP |
-| Slides MCP API (`slidesmcp.googleapis.com`) | Slides through MCP |
+| Slides MCP API (`slidesmcp.googleapis.com`) | no Slides tools in 2.x; the `presentations` scope is still in the 14-scope list |
 | Calendar MCP API (`calendarmcp.googleapis.com`) | Calendar through MCP |
 | Tasks MCP API (`tasksmcp.googleapis.com`) | Tasks through MCP |
 
-For Google Tasks, enable **Tasks MCP API**, not the regular Google Tasks API.
+For Google Tasks, enable **Tasks MCP API**, not the regular Google Tasks API. Slides tools were removed in 2.0, but the `presentations` scope is still part of the 14-scope list in Step 5, so the Slides MCP API stays enabled if you follow that list.
 
 ### For REST legacy mode (Forms, Apps Script, Postmaster, older operations)
 

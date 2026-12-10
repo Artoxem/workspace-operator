@@ -50,11 +50,11 @@ HTTP. Смена `mcp_auth_token` не требует переавторизац
 | Drive MCP API (`drivemcp.googleapis.com`) | Drive через MCP |
 | Docs MCP API (`docsmcp.googleapis.com`) | Docs через MCP |
 | Sheets MCP API (`sheetsmcp.googleapis.com`) | Sheets через MCP |
-| Slides MCP API (`slidesmcp.googleapis.com`) | Slides через MCP |
+| Slides MCP API (`slidesmcp.googleapis.com`) | инструментов Slides в 2.x нет; scope `presentations` всё ещё входит в список из 14 |
 | Calendar MCP API (`calendarmcp.googleapis.com`) | Calendar через MCP |
 | Tasks MCP API (`tasksmcp.googleapis.com`) | Tasks через MCP |
 
-Для Google Tasks нужен именно **Tasks MCP API**, а не обычный Google Tasks API.
+Для Google Tasks нужен именно **Tasks MCP API**, а не обычный Google Tasks API. Инструменты Slides удалены в 2.0, но scope `presentations` всё ещё входит в список из 14 в шаге 5, поэтому Slides MCP API остаётся включённым, если вы используете этот список.
 
 ### Для REST legacy-режима (Forms, Apps Script, Postmaster, старые операции)
 

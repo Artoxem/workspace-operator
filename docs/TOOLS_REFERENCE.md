@@ -1,6 +1,6 @@
 # Tool reference
 
-Workspace Operator 2.0 exposes 38 consolidated tools. Call a tool with an `action`; actions are validated before dispatch.
+Workspace Operator 2.11 exposes 38 consolidated tools. Call a tool with an `action`; actions are validated before dispatch.
 
 ## Profiles
 
@@ -52,6 +52,23 @@ Workspace Operator 2.0 exposes 38 consolidated tools. Call a tool with an `actio
 | `bulk_list` | read | — | List recent bulk jobs. |
 | `bulk_cancel` | write | — | Request cancellation of a running bulk job. |
 | `bulk_undo` | destructive | — | Undo a completed bulk rename or trash job. |
+
+## Resources and templates
+
+| URI | Attaches |
+|---|---|
+| `gdrive://recent` | 20 most recently modified Drive files |
+| `gmail://inbox` | Recent unread inbox messages |
+| `gcalendar://upcoming` | Events for the next 7 days |
+| `gdrive://file/{file_id}` | Metadata for one file |
+| `gsheets://{spreadsheet_id}/{range}` | A sheet range as a table |
+| `gdocs://{document_id}` | Full document text, tables included |
+
+## Google MCP backend gaps
+
+With `google_backend: mcp`, Drive create/copy/rename/share/trash/upload/export use Google Workspace MCP. A few operations have no matching Google MCP tool and are intentionally unavailable in this backend: restoring a file from Trash, deleting or revoking a Drive permission, and converting an upload to Google Docs/Sheets. The tool returns an explicit error; use the Drive UI or an eligible internal REST deployment instead. MCP uploads are sent as base64 and capped at 20 MiB per file.
+
+Docs creation/append/replace/format/image/table writes and Tasks create/complete also use Google MCP in this backend. Sheets write operations and Gmail profile/list/search, reply-all drafts and drafts/send/reply/labels/filters use Google MCP too. Still unsupported in the public MCP surface: Calendar event moves, Gmail draft deletion, Gmail attachment download, Forms, Apps Script, Postmaster and bulk operations. They are available only in the explicit `internal` deployment.
 
 ## Prompts
 

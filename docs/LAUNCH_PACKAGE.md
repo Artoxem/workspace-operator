@@ -50,7 +50,6 @@ Use absolute URLs so the same asset works on GitHub, PyPI and directory pages.
 
 | Asset | URL | Use |
 |---|---|---|
-| Banner | https://raw.githubusercontent.com/Artoxem/workspace-operator/master/docs/images/workspace-operator-banner.jpg | README hero, social preview, directory cards |
 | Email demo | https://raw.githubusercontent.com/Artoxem/workspace-operator/master/docs/images/flow.gif | Show HN/Reddit/X, Glama |
 | Move demo | https://raw.githubusercontent.com/Artoxem/workspace-operator/master/docs/images/flow2.gif | Show HN/Reddit/X, Glama |
 | Doctor screenshot | https://raw.githubusercontent.com/Artoxem/workspace-operator/master/docs/images/doctor.png | AUTH_SETUP, PulseMCP |
@@ -66,8 +65,9 @@ Use absolute URLs so the same asset works on GitHub, PyPI and directory pages.
 - Description: use the **long** copy above.
 - Categories/tags: `google-workspace`, `gmail`, `google-drive`, `google-sheets`,
   `productivity`, `automation`, `mcp`.
-- Add the banner, the Gmail demo GIF and the terminal screenshots from
-  `docs/images/` (see Assets above).
+- Add the Gmail demo GIF and the terminal screenshots from `docs/images/` (see
+  Assets above). The repository banner was retired: the README opens with the
+  title and the two demo GIFs.
 - Note: Glama may already index the repository; search by name before creating a
   duplicate.
 

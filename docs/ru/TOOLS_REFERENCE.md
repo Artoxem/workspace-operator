@@ -1,6 +1,6 @@
 # Справочник инструментов
 
-Workspace Operator 2.0 содержит 38 консолидированных инструментов. Инструмент вызывается с `action`; действие проверяется до вызова handler.
+Workspace Operator 2.11 содержит 38 консолидированных инструментов. Инструмент вызывается с `action`; действие проверяется до вызова handler.
 
 ## Profiles
 
@@ -52,6 +52,23 @@ Workspace Operator 2.0 содержит 38 консолидированных и
 | `bulk_list` | read | — | List recent bulk jobs. |
 | `bulk_cancel` | write | — | Request cancellation of a running bulk job. |
 | `bulk_undo` | destructive | — | Отменяет массовое переименование или перемещение в корзину. |
+
+## Ресурсы и шаблоны
+
+| URI | Что отдаёт |
+|---|---|
+| `gdrive://recent` | 20 последних изменённых файлов Drive |
+| `gmail://inbox` | Последние непрочитанные письма входящих |
+| `gcalendar://upcoming` | События на ближайшие 7 дней |
+| `gdrive://file/{file_id}` | Метаданные одного файла |
+| `gsheets://{spreadsheet_id}/{range}` | Диапазон листа как таблица |
+| `gdocs://{document_id}` | Полный текст документа, включая таблицы |
+
+## Пробелы MCP-бэкенда
+
+С `google_backend: mcp` операции Drive create/copy/rename/share/trash/upload/export идут через Google Workspace MCP. Несколько операций не имеют аналога в Google MCP и в этом бэкенде намеренно недоступны: восстановление файла из корзины, удаление или отзыв разрешения Drive и конвертация загрузки в Google Docs/Sheets. Инструмент возвращает явную ошибку — используйте интерфейс Drive или развёртывание `internal` на REST. Загрузки через MCP передаются в base64 и ограничены 20 MiB на файл.
+
+Создание/дополнение/замена/форматирование Docs, изображения и таблицы, а также Tasks create/complete в этом бэкенде тоже идут через Google MCP. Операции записи Sheets и Gmail profile/list/search, reply-all-черновики и drafts/send/reply/labels/filters — тоже через Google MCP. По-прежнему недоступны в публичной MCP-поверхности: перенос событий Calendar, удаление черновиков Gmail, скачивание вложений Gmail, Forms, Apps Script, Postmaster и массовые операции. Они есть только в явном развёртывании `internal`.
 
 ## Prompts
 

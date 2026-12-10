@@ -30,6 +30,11 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Make the README PyPI-friendly
+        # PyPI does not resolve relative URLs: rewrite docs/... to absolute
+        # GitHub links in the runner before the sdist/wheel capture README.md.
+        run: python scripts/pypi_readme.py
+
       - name: Build release distributions
         run: |
           # NOTE: put your own distribution build steps here.

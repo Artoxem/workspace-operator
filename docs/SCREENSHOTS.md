@@ -4,8 +4,10 @@ Screenshots are for trust and orientation, not decoration. Each one should answe
 a question a new user has at that point in the README or setup guide.
 
 Save originals in `docs/images/` as PNG, width 1440–1600 px. Retina/2x is welcome
-but keep each file under ~500 KB. Dark UI matches the README's tone; light UI is
-acceptable for Google Cloud screens.
+but keep each new file under ~500 KB. The two hero GIFs (`flow.gif`, `flow2.gif`,
+~4 MB each) are the deliberate exception: they carry the README's main demo.
+Dark UI matches the README's tone; light UI is acceptable for Google Cloud screens.
+The repository banner was retired in the 2.11 documentation refresh — do not re-add it.
 
 ## Shot list
 
@@ -73,9 +75,11 @@ add noise.
 **Question:** "Did the container start correctly?"
 
 - Terminal with `docker compose ps` showing `Up (healthy)` and
-  `curl http://127.0.0.1:8765/healthz` returning `"version":"1.22.2"`.
-- File: `docs/images/docker-health.png` — **captured**.
-- Used in: README Docker section and `docs/TROUBLESHOOTING.md`.
+  `curl http://127.0.0.1:8765/healthz` returning the running version.
+- File: `docs/images/docker-health.png` — **captured** (shows 1.22.2, kept as a
+  historical asset).
+- Used in: directory listings only. The README and `docs/DOCKER.md` use a text
+  block instead of the screenshot, so the version in the output cannot go stale.
 
 **Redact:** hostname, username in the prompt, any token.
 
@@ -134,7 +138,7 @@ File: `docs/images/bulk-demo.gif`.
 | `client-connected.png` | README "Connect a client", IDE_SETUP |
 | `cloud-apis.png` | AUTH_SETUP, Step 2 |
 | `oauth-consent.png` | AUTH_SETUP, Step 6 |
-| `docker-health.png` | README Docker, TROUBLESHOOTING |
+| `docker-health.png` | directory listings (README and DOCKER.md use a text block) |
 | `doctor.png` | AUTH_SETUP, Step 8 |
 | `bulk-status.png` | README bulk/operations section |
 
@@ -147,7 +151,7 @@ Two real captures are in the repository and already used in the docs:
 | `docs/images/flow.gif` | deleting email: one bulk plan for three messages, the operator presses Deny |
 | `docs/images/flow2.gif` | moving files: the review lists every file and the destination, the operator approves |
 | `docs/images/doctor.png` | `workspace-operator doctor`: token, scopes, API probes, `configuration looks good` |
-| `docs/images/docker-health.png` | `docker compose ps` healthy and `/healthz` returning `1.22.2` |
+| `docs/images/docker-health.png` | `docker compose ps` healthy and `/healthz` output (captured at 1.22.2) |
 
 Both were rendered from the real command output; the Windows username was replaced
 with `you` before rendering.
