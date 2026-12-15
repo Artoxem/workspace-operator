@@ -32,12 +32,13 @@ class Check:
     critical: bool = True
 
 
-def tool_catalog(profile: str = "external") -> List[Dict[str, Any]]:
+def tool_catalog(profile: Optional[str] = None) -> List[Dict[str, Any]]:
     from .server import _tools
     from .toolset.catalog import build_catalog
     from .toolset.surface import build_surface
 
-    surface = build_surface(build_catalog(_tools()), profile)
+    active = profile or load_config().tool_profile
+    surface = build_surface(build_catalog(_tools()), active)
     catalog: List[Dict[str, Any]] = []
     for tool in surface.tools:
         catalog.append(
@@ -314,16 +315,13 @@ def check_approval_browser(config: Config) -> List[Check]:
                 )
             )
     fresh = ApprovalStore(config).heartbeat_fresh()
-    if config.approval_browser_wait:
-        note = (
-            "helper heartbeat is fresh"
-            if fresh
-            else "no helper heartbeat; run 'workspace-operator approvals watch' "
-            "(requests fall back to approval_id meanwhile)"
-        )
-        checks.append(Check("approval helper", fresh, note, critical=False))
-    elif fresh:
-        checks.append(Check("approval helper", True, "helper is running", critical=False))
+    note = (
+        "helper heartbeat is fresh"
+        if fresh
+        else "no helper heartbeat; run 'workspace-operator approvals watch' "
+        "(requests fall back to approval_id meanwhile)"
+    )
+    checks.append(Check("approval helper", fresh, note, critical=False))
     return checks
 
 
@@ -364,19 +362,50 @@ def cmd_approvals(args: argparse.Namespace) -> int:
     action = args.approval_action
     try:
         if action == "watch":
-            from .approval_browser import watch
+            from .approval_browser import _write_log, watch
 
             browser_url = args.url or config.approval_url
             if not browser_url:
                 raise ApprovalError("Set approval_url or pass approvals watch --url.")
-            watch(
-                store,
-                browser_url,
-                catch_up=not getattr(args, "no_catch_up", False),
-                check=not getattr(args, "no_check", False),
-                print_only=getattr(args, "print_only", False),
-                once=getattr(args, "once", False),
+            log_file = getattr(args, "log_file", None)
+            try:
+                watch(
+                    store,
+                    browser_url,
+                    catch_up=not getattr(args, "no_catch_up", False),
+                    check=not getattr(args, "no_check", False),
+                    print_only=getattr(args, "print_only", False),
+                    once=getattr(args, "once", False),
+                    wait_for_server=float(getattr(args, "wait_for_server", 0) or 0),
+                    log_file=log_file,
+                )
+            except ApprovalError as exc:
+                _write_log(log_file, f"ERROR: {exc}")
+                raise
+            return 0
+        if action == "install-autostart":
+            from .autostart import install_autostart
+            from .approvals import approval_root
+
+            browser_url = getattr(args, "url", None) or config.approval_url
+            if not browser_url:
+                raise ApprovalError("Set approval_url or pass install-autostart --url.")
+            log_file = getattr(args, "log_file", None) or str(
+                approval_root(config) / "watch.log"
             )
+            print(
+                install_autostart(
+                    url=browser_url,
+                    log_file=log_file,
+                    config_path=config.config_file,
+                    python_exe=getattr(args, "pythonw", None),
+                )
+            )
+            return 0
+        if action == "uninstall-autostart":
+            from .autostart import uninstall_autostart
+
+            print(uninstall_autostart())
             return 0
         if action == "list":
             records = store.list_pending()
@@ -493,7 +522,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     tools = subparsers.add_parser("tools", help="list the tool catalog")
-    tools.add_argument("--profile", choices=PROFILES, default="external")
+    tools.add_argument("--profile", choices=PROFILES, default=None, help="profile (default: config/current)")
     tools.add_argument("--json", action="store_true")
     tools.set_defaults(func=cmd_tools)
 
@@ -523,7 +552,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="print links instead of opening a browser",
     )
     approval_watch.add_argument("--once", action="store_true", help="process the queue once and exit")
+    approval_watch.add_argument(
+        "--wait-for-server",
+        type=float,
+        default=0.0,
+        metavar="SECONDS",
+        help="retry /healthz for up to this many seconds before giving up",
+    )
+    approval_watch.add_argument(
+        "--log-file",
+        metavar="PATH",
+        help="append watcher status and errors to this file",
+    )
     approval_watch.set_defaults(func=cmd_approvals)
+    approval_install = approval_sub.add_parser(
+        "install-autostart", help="install the watcher as a per-user autostart task (Windows)"
+    )
+    approval_install.add_argument("--url", metavar="BASE_URL")
+    approval_install.add_argument("--log-file", metavar="PATH")
+    approval_install.add_argument("--pythonw", metavar="PATH", help="pythonw.exe to use")
+    approval_install.set_defaults(func=cmd_approvals)
+    approval_uninstall = approval_sub.add_parser(
+        "uninstall-autostart", help="remove the watcher autostart task (Windows)"
+    )
+    approval_uninstall.set_defaults(func=cmd_approvals)
     approval_open = approval_sub.add_parser("open", help="open one approval page in the operator's browser")
     approval_open.add_argument("approval_id")
     approval_open.add_argument("--url", metavar="BASE_URL")
@@ -601,6 +653,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         return args.func(args)
     except ConfigFileError as exc:
+        print(f"error: {exc}")
+        return 2
+    except (RuntimeError, ValueError, OSError) as exc:
         print(f"error: {exc}")
         return 2
 

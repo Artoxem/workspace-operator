@@ -88,6 +88,18 @@ def probe(base_url: str, *, timeout: float = PROBE_TIMEOUT) -> None:
         raise ApprovalError(f"{base_url} answers, but {url} does not look like Workspace Operator.")
 
 
+def _write_log(log_file: Optional[str], message: str) -> None:
+    if not log_file:
+        return
+    try:
+        path = Path(log_file).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(f"{_stamp()} {message}\n")
+    except OSError:
+        pass
+
+
 def source_signature(root: Optional[Path] = None) -> tuple[int, int]:
     """Fingerprint the installed Python sources so a stale helper can reload."""
     package = root or Path(__file__).resolve().parent
@@ -179,6 +191,8 @@ def watch(
     once: bool = False,
     reload_on_change: bool = True,
     opener: Optional[Callable[[str], bool]] = None,
+    wait_for_server: float = 0.0,
+    log_file: Optional[str] = None,
 ) -> None:
     """Open each pending request once; never approve or deny a request.
 
@@ -196,7 +210,20 @@ def watch(
     """
     base = validate_url(url)
     if check:
-        probe(base)
+        if wait_for_server and wait_for_server > 0:
+            deadline = time.monotonic() + wait_for_server
+            while True:
+                try:
+                    probe(base)
+                    break
+                except ApprovalError as exc:
+                    if time.monotonic() >= deadline:
+                        _write_log(log_file, f"approval page probe failed: {exc}")
+                        raise
+                    _write_log(log_file, f"approval page not ready ({exc}); retrying")
+                    time.sleep(min(2.0, max(0.1, deadline - time.monotonic())))
+        else:
+            probe(base)
     if os.environ.pop(REEXEC_ENV, None) != "1":
         _claim_instance(store)
 
@@ -213,6 +240,7 @@ def watch(
     open_link = opener or (lambda link: webbrowser.open(link, new=2))
     if not once:
         print("Watching for browser approvals. Press Ctrl+C to stop.", flush=True)
+        _write_log(log_file, f"watching {base}")
     try:
         while True:
             pending = store.list_pending()
@@ -229,6 +257,7 @@ def watch(
                 link = store.browser_link(record, base)
                 if print_only:
                     print(link, flush=True)
+                    _write_log(log_file, f"pending approval {rid} (print-only)")
                 else:
                     try:
                         shown = open_link(link)
@@ -240,6 +269,9 @@ def watch(
                             flush=True,
                         )
                         print(link, flush=True)
+                        _write_log(log_file, f"could not open a browser for {rid}")
+                    else:
+                        _write_log(log_file, f"opened approval {rid}")
                 opened[rid] = _stamp()
                 _save_state(path, opened)
             _touch(store)
@@ -252,4 +284,5 @@ def watch(
                 next_code_check = now + CODE_CHECK_INTERVAL
             time.sleep(interval)
     except KeyboardInterrupt:
+        _write_log(log_file, "watcher stopped")
         return

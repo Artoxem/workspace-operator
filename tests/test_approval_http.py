@@ -298,6 +298,39 @@ class WatcherTests(unittest.TestCase):
                 watch(self.store, "http://127.0.0.1:8765")
         self.assertIn("published port", str(caught.exception))
 
+    def test_wait_for_server_retries_the_probe(self):
+        with (
+            mock.patch(
+                "workspace_operator.approval_browser.probe",
+                side_effect=[ApprovalError("not up"), None],
+            ) as probe,
+            mock.patch("workspace_operator.approval_browser.time.monotonic", return_value=0.0),
+            mock.patch("workspace_operator.approval_browser.time.sleep"),
+        ):
+            watch(
+                self.store,
+                "http://127.0.0.1:8765",
+                wait_for_server=5,
+                once=True,
+            )
+        self.assertEqual(probe.call_count, 2)
+
+    def test_watcher_writes_status_log_without_secret_links(self):
+        record = self.store.request("calendar_delete", None, {"event_id": "e1"})
+        log = Path(self.tmp.name) / "watch.log"
+        with mock.patch("workspace_operator.approval_browser.time.sleep", side_effect=KeyboardInterrupt):
+            watch(
+                self.store,
+                "http://127.0.0.1:8765",
+                check=False,
+                once=True,
+                opener=lambda _link: False,
+                log_file=str(log),
+            )
+        text = log.read_text(encoding="utf-8")
+        self.assertIn(record["id"], text)
+        self.assertNotIn("?k=", text)
+
     def test_print_only_does_not_open_a_browser(self):
         record = self.store.request("calendar_delete", None, {"event_id": "e1"})
         output = io.StringIO()
