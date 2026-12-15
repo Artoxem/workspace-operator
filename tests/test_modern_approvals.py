@@ -193,14 +193,14 @@ def test_reviewed_operation_rejects_unrelated_modern_response(tmp_path):
 
     async def scenario():
         with mock.patch.object(
-            server_module, "delete_draft_tool", delete_handler
+            server_module, "remove_permission_handler", delete_handler
         ), mock.patch(
             "workspace_operator.tool_router.prepare_review", return_value=(review, None)
         ):
             async with modern_client(make_config(tmp_path)) as session:
                 result = await session.call_tool(
-                    "gmail_delete",
-                    {"action": "draft", "draft_id": "D1"},
+                    "drive_permissions",
+                    {"action": "remove", "file_id": "F1", "permission_id": "P1"},
                     input_responses={
                         "approval": types.ElicitResult(
                             action="accept", content={"approve": True}

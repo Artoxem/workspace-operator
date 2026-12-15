@@ -323,20 +323,18 @@ def build_catalog(tools: Sequence[types.Tool]) -> Tuple[ToolSpec, ...]:
         group(
             "docs_edit",
             "docs",
-            Safety.DESTRUCTIVE,
+            Safety.WRITE,
             "Replace or format text in a Google Doc, with a preview.",
             (
                 action(
                     "replace",
                     "doc_replace_text",
                     "Replace text (preview without confirm).",
-                    confirm=True,
                 ),
                 action(
                     "format",
                     "docs_format_text",
                     "Format all occurrences (preview without confirm).",
-                    confirm=True,
                 ),
             ),
             _scopes("documents"),
@@ -364,7 +362,7 @@ def build_catalog(tools: Sequence[types.Tool]) -> Tuple[ToolSpec, ...]:
                 action("add_sheet", "add_sheet", "Add a sheet."),
                 action("update", "update_sheet", "Write values."),
                 action("append", "append_row", "Append a row."),
-                action("clear", "clear_range", "Clear a range."),
+                action("clear", "clear_range", "Clear a range (requires approval).", approval=True),
                 action("find_replace", "sheet_find_replace", "Find and replace with preview."),
             ),
             _scopes("spreadsheets"),
@@ -455,7 +453,8 @@ def build_catalog(tools: Sequence[types.Tool]) -> Tuple[ToolSpec, ...]:
                 action(
                     "send_with_attachments",
                     "gmail_send_with_attachments",
-                    "Send or draft with attachments.",
+                    "Send or draft with attachments (requires approval).",
+                    approval=True,
                 ),
                 action("draft_create", "create_draft", "Create a draft."),
                 action("draft_update", "gmail_update_draft", "Replace a draft."),
@@ -479,7 +478,7 @@ def build_catalog(tools: Sequence[types.Tool]) -> Tuple[ToolSpec, ...]:
         group(
             "gmail_delete",
             "gmail",
-            Safety.DESTRUCTIVE,
+            Safety.WRITE,
             "Move drafts to Trash. Messages are deleted with bulk_plan(domain='gmail', action='trash', selector={'ids': [...]}) — direct message deletion does not exist.",
             (
                 action(
@@ -602,11 +601,11 @@ def build_catalog(tools: Sequence[types.Tool]) -> Tuple[ToolSpec, ...]:
             (
                 action("create_project", "create_script_project", "Create a project."),
                 action("prepare", "prepare_script_update", "Prepare an update with backup."),
-                action("execute", "execute_operation", "Execute a prepared update."),
+                action("execute", "execute_operation", "Execute a prepared update (requires approval).", approval=True),
                 action("cancel", "cancel_operation", "Cancel a prepared update."),
-                action("restore", "restore_script_backup", "Restore a backup."),
-                action("create_deployment", "script_create_deployment", "Create a deployment."),
-                action("update_deployment", "script_update_deployment", "Update a deployment."),
+                action("restore", "restore_script_backup", "Restore a backup (requires approval).", approval=True),
+                action("create_deployment", "script_create_deployment", "Create a deployment (requires approval).", approval=True),
+                action("update_deployment", "script_update_deployment", "Update a deployment (requires approval).", approval=True),
             ),
             _scopes("script.projects", "script.deployments"),
         ),
@@ -667,7 +666,7 @@ def build_catalog(tools: Sequence[types.Tool]) -> Tuple[ToolSpec, ...]:
             "bulk_undo",
             "bulk_undo",
             "bulk",
-            Safety.DESTRUCTIVE,
+            Safety.WRITE,
             "Undo a completed bulk rename or trash job. Reverse a move with a new reviewed move plan.",
             confirm=True,
         ),

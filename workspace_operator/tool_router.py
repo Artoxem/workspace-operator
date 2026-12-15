@@ -29,6 +29,7 @@ from .config import Config
 from .dispatch import build_handlers
 from .handlers import files as drive_files
 from .operations import BinaryResult
+from .policy import action_requires_approval
 from .results import ToolError, ToolResult, is_error_text
 from .review import prepare_review
 from .runtime import AuditLog, call_with_retry, current_client
@@ -613,11 +614,19 @@ class ToolRouter:
             return _error(f"Tool '{name}' is not available in this profile.")
 
         try:
+            requested_action = arguments.get("action") if isinstance(arguments, dict) else None
+            action_spec = None
+            if not spec.is_direct and isinstance(requested_action, str):
+                try:
+                    action_spec = spec.action(requested_action)
+                except KeyError:
+                    action_spec = None
+            needs_approval = action_requires_approval(spec, action_spec)
             plan = resolve_call(
                 spec,
                 arguments,
                 require_confirm=not self.config.dry_run
-                and spec.safety is not Safety.DESTRUCTIVE,
+                and not needs_approval,
             )
         except RoutingError as exc:
             self.audit.record(
@@ -671,7 +680,7 @@ class ToolRouter:
             self.audit.record(name, self.profile_name, "preview-error", 0, argument_names, error=reason)
             return _error(f"Could not prepare the operation: {reason}")
 
-        if spec.safety is Safety.DESTRUCTIVE or review is not None or snapshot is not None:
+        if needs_approval or review is not None or snapshot is not None:
             denied = await self._authorise(
                 ctx,
                 name,

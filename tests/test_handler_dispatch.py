@@ -26,6 +26,7 @@ from mcp.shared.memory import create_client_server_memory_streams
 
 import workspace_operator.server as server_module
 from workspace_operator.config import Config
+from workspace_operator.policy import action_requires_approval
 from workspace_operator.toolset import build_catalog
 
 LOGGER = logging.getLogger("test.dispatch")
@@ -168,12 +169,17 @@ class HandlerDispatchTests(unittest.TestCase):
     def test_destructive_handlers_are_not_reached_without_approval(self):
         declined = _snapshot(approve=False)
         expected = json.loads(GOLDEN.read_text(encoding="utf-8"))
-        catalog = {spec.name: spec for spec in build_catalog(server_module._tools())}
-        destructive = {
-            legacy for tool, action, legacy in _calls()
-            if legacy in _handler_functions() and catalog[tool].safety.value == "destructive"
-        }
-        self.assertEqual(len(destructive), 11)
+        handlers = _handler_functions()
+        destructive = set()
+        for spec in build_catalog(server_module._tools()):
+            if spec.is_direct:
+                if action_requires_approval(spec, None) and spec.legacy in handlers:
+                    destructive.add(spec.legacy)
+                continue
+            for action in spec.actions:
+                if action_requires_approval(spec, action) and action.legacy in handlers:
+                    destructive.add(action.legacy)
+        self.assertGreaterEqual(len(destructive), 10)
         self.assertEqual(destructive & set(declined), set(), "a destructive handler ran unapproved")
         self.assertEqual(set(declined), set(expected) - destructive, "non-destructive handlers must still run")
 

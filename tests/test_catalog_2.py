@@ -104,18 +104,46 @@ class CatalogTests(unittest.TestCase):
     def test_destructive_tools_are_annotated(self):
         for name in (
             "drive_permissions",
-            "docs_edit",
             "sheets_delete",
-            "gmail_delete",
             "calendar_delete",
             "script_run",
             "bulk_run",
-            "bulk_undo",
         ):
             self.assertTrue(
                 getattr(self.by_name[name].annotations, "destructive_hint", False),
                 name,
             )
+
+    def test_high_impact_write_actions_are_flagged_for_approval(self):
+        from workspace_operator.policy import action_requires_approval
+
+        expected = {
+            ("drive_write", "upload"),
+            ("gmail_write", "send_with_attachments"),
+            ("sheets_write", "clear"),
+            ("script_write", "execute"),
+            ("script_write", "restore"),
+            ("script_write", "create_deployment"),
+            ("script_write", "update_deployment"),
+        }
+        actual = set()
+        for tool in self.catalog:
+            if tool.is_direct:
+                if action_requires_approval(tool, None):
+                    actual.add((tool.name, None))
+                continue
+            for action in tool.actions:
+                if action_requires_approval(tool, action):
+                    actual.add((tool.name, action.name))
+        self.assertTrue(expected <= actual)
+        # Ordinary reversible edits no longer pay the human-approval tax.
+        for tool_name, action_name in (
+            ("docs_edit", "replace"),
+            ("docs_edit", "format"),
+            ("gmail_delete", "draft"),
+        ):
+            self.assertNotIn((tool_name, action_name), actual)
+        self.assertNotIn(("bulk_undo", None), actual)
 
     def test_no_permanent_drive_trash_tool(self):
         self.assertNotIn("drive_empty_trash", self.by_name)

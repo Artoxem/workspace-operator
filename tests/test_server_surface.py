@@ -127,7 +127,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_destructive_returns_approval_challenge(self):
         async def check(session):
             result = await session.call_tool(
-                "docs_edit", {"action": "replace", "document_id": "d", "find": "x", "replace": "y"}
+                "drive_permissions", {"action": "remove", "file_id": "f", "permission_id": "p"}
             )
             self.assertFalse(result.is_error)
             self.assertIn("APPROVAL REQUIRED", result.content[0].text)
@@ -137,7 +137,7 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_direct_destructive_returns_approval_challenge(self):
         async def check(session):
-            result = await session.call_tool("gmail_delete", {"action": "draft", "draft_id": "d"})
+            result = await session.call_tool("calendar_delete", {"event_id": "e"})
             self.assertFalse(result.is_error)
             self.assertIn("APPROVAL REQUIRED", result.content[0].text)
 
@@ -155,23 +155,24 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
         cfg = config("internal", approval_dir=self.tmp.name)
 
         async def check(session):
-            first = await session.call_tool("gmail_delete", {"action": "draft", "draft_id": "d"})
+            args = {"action": "remove", "file_id": "f", "permission_id": "p"}
+            first = await session.call_tool("drive_permissions", args)
             match = re.search(r"apr_[0-9a-f]+", first.content[0].text)
             self.assertIsNotNone(match)
             approval_id = match.group(0)
             ApprovalStore(cfg).approve(approval_id)
             with mock.patch.object(
-                server_module, "delete_draft_tool", return_value="DELETED"
+                server_module, "remove_permission_handler", return_value="DELETED"
             ):
                 executed = await session.call_tool(
-                    "gmail_delete",
-                    {"action": "draft", "draft_id": "d", "approval_id": approval_id},
+                    "drive_permissions",
+                    dict(args, approval_id=approval_id),
                 )
                 self.assertFalse(executed.is_error)
                 self.assertIn("DELETED", executed.content[0].text)
                 reused = await session.call_tool(
-                    "gmail_delete",
-                    {"action": "draft", "draft_id": "d", "approval_id": approval_id},
+                    "drive_permissions",
+                    dict(args, approval_id=approval_id),
                 )
                 self.assertFalse(reused.is_error)
                 self.assertIn("already used", reused.content[0].text.lower())
@@ -187,9 +188,12 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         async def check(session):
             with mock.patch.object(
-                server_module, "delete_draft_tool", return_value="DELETED"
+                server_module, "remove_permission_handler", return_value="DELETED"
             ) as handler:
-                result = await session.call_tool("gmail_delete", {"action": "draft", "draft_id": "d"})
+                result = await session.call_tool(
+                    "drive_permissions",
+                    {"action": "remove", "file_id": "f", "permission_id": "p"},
+                )
                 self.assertFalse(result.is_error)
                 self.assertIn("DELETED", result.content[0].text)
                 self.assertTrue(handler.called)
@@ -202,8 +206,11 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
             return types.ElicitResult(action="decline")
 
         async def check(session):
-            with mock.patch.object(server_module, "delete_draft_tool") as handler:
-                result = await session.call_tool("gmail_delete", {"action": "draft", "draft_id": "d"})
+            with mock.patch.object(server_module, "remove_permission_handler") as handler:
+                result = await session.call_tool(
+                    "drive_permissions",
+                    {"action": "remove", "file_id": "f", "permission_id": "p"},
+                )
                 self.assertFalse(result.is_error)
                 self.assertIn("did not approve", result.content[0].text)
                 handler.assert_not_called()
@@ -214,14 +221,17 @@ class SurfaceIntegrationTests(unittest.IsolatedAsyncioTestCase):
         cfg = config("internal", approval_dir=self.tmp.name)
 
         async def check(session):
-            first = await session.call_tool("gmail_delete", {"action": "draft", "draft_id": "d1"})
+            first = await session.call_tool(
+                "drive_permissions",
+                {"action": "remove", "file_id": "f", "permission_id": "p1"},
+            )
             match = re.search(r"apr_[0-9a-f]+", first.content[0].text)
             self.assertIsNotNone(match)
             approval_id = match.group(0)
             ApprovalStore(cfg).approve(approval_id)
             changed = await session.call_tool(
-                "gmail_delete",
-                {"action": "draft", "draft_id": "d2", "approval_id": approval_id},
+                "drive_permissions",
+                {"action": "remove", "file_id": "f", "permission_id": "p2", "approval_id": approval_id},
             )
             self.assertFalse(changed.is_error)
             self.assertIn("changed", changed.content[0].text.lower())

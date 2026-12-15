@@ -173,11 +173,23 @@ def restore_script_backup_handler(
     try:
         import json
         import os
+        from pathlib import Path
 
-        if not os.path.exists(backup_path):
+        backup_root = getattr(config, "backup_dir", "") or ""
+        if not backup_root:
+            return "Error: backup_dir is not configured; refusing to read an arbitrary backup file."
+        candidate = Path(backup_path).expanduser().resolve()
+        root = Path(backup_root).expanduser().resolve()
+        if not candidate.is_relative_to(root):
+            return (
+                f"Error: backup_path must be inside backup_dir ({root}); "
+                "refusing to read an arbitrary local file."
+            )
+
+        if not os.path.exists(candidate):
             return f"Error: Backup file not found: {backup_path}"
 
-        with open(backup_path, "r", encoding="utf-8") as f:
+        with open(candidate, "r", encoding="utf-8") as f:
             backup_data = json.load(f)
 
         # New format: {"script_id": "...", "files": [...]}

@@ -38,6 +38,31 @@
   ],
   "is_error": false
  },
+ "attachment_send_requires_approval": {
+  "approvals_created": 1,
+  "audit": [
+   {
+    "arguments": [
+     "action",
+     "approval_id",
+     "attachments",
+     "body_text",
+     "subject",
+     "to"
+    ],
+    "client": "stdio",
+    "duration_ms": "int",
+    "profile": "internal",
+    "status": "approval-required",
+    "tool": "gmail_write"
+   }
+  ],
+  "content": [
+   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": \"send_with_attachments\",\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"gmail_write:send_with_attachments (attachments=report.txt, to=me@example.com, subject=S)\",\n  \"tool\": \"gmail_write\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry. The operator sees pending requests in the local approval queue."
+  ],
+  "handler_calls": [],
+  "is_error": false
+ },
  "bulk_run_challenge": {
   "approvals_created": 1,
   "audit": [
@@ -60,6 +85,33 @@
   "handler_calls": [],
   "is_error": false
  },
+ "bulk_undo_runs_without_human_approval": {
+  "approvals_created": 0,
+  "audit": [
+   {
+    "arguments": [
+     "confirm",
+     "job_id"
+    ],
+    "client": "stdio",
+    "duration_ms": "int",
+    "profile": "internal",
+    "status": "ok",
+    "tool": "bulk_undo"
+   }
+  ],
+  "content": [
+   "OK-RESULT"
+  ],
+  "handler_calls": [
+   [
+    "bj_x",
+    true,
+    "<callable>"
+   ]
+  ],
+  "is_error": false
+ },
  "calendar_delete_challenge": {
   "approvals_created": 1,
   "audit": [
@@ -77,6 +129,30 @@
   ],
   "content": [
    "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": null,\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"calendar_delete (event_id=e)\",\n  \"tool\": \"calendar_delete\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry. The operator sees pending requests in the local approval queue."
+  ],
+  "handler_calls": [],
+  "is_error": false
+ },
+ "clear_range_requires_approval": {
+  "approvals_created": 1,
+  "audit": [
+   {
+    "arguments": [
+     "action",
+     "approval_id",
+     "confirm",
+     "range_name",
+     "spreadsheet_id"
+    ],
+    "client": "stdio",
+    "duration_ms": "int",
+    "profile": "internal",
+    "status": "approval-required",
+    "tool": "sheets_write"
+   }
+  ],
+  "content": [
+   "⚠️ APPROVAL REQUIRED — the action has NOT run.\n\n{\n  \"action\": \"clear\",\n  \"approval_id\": \"apr_ID\",\n  \"expires_at\": \"TIMESTAMP\",\n  \"status\": \"approval_required\",\n  \"summary\": \"sheets_write:clear (spreadsheet_id=s, range_name=A1:B2)\",\n  \"tool\": \"sheets_write\"\n}\n\nA human operator must review and decide this request. Tell the user that an approval is pending and what it is for. Do not attempt to approve it yourself. When the user confirms it is approved, repeat the same tool call with this `approval_id`; if it was denied or has expired, do not retry. The operator sees pending requests in the local approval queue."
   ],
   "handler_calls": [],
   "is_error": false
@@ -131,6 +207,38 @@
   ],
   "handler_calls": [],
   "is_error": true
+ },
+ "docs_edit_runs_without_human_approval": {
+  "approvals_created": 0,
+  "audit": [
+   {
+    "arguments": [
+     "action",
+     "confirm",
+     "document_id",
+     "find",
+     "replace"
+    ],
+    "client": "stdio",
+    "duration_ms": "int",
+    "profile": "internal",
+    "status": "ok",
+    "tool": "docs_edit"
+   }
+  ],
+  "content": [
+   "OK-RESULT"
+  ],
+  "handler_calls": [
+   [
+    "d",
+    "x",
+    "y",
+    false,
+    true
+   ]
+  ],
+  "is_error": false
  },
  "dry_run_destructive_is_preview": {
   "approvals_created": 0,

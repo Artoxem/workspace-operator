@@ -87,7 +87,7 @@ async def _call(tool, arguments, *, profile="full", config_overrides=None, handl
     attempts = {"n": 0}
 
     def default_handler(config, logger, *args):
-        calls.append(list(args))
+        calls.append([a if not callable(a) else "<callable>" for a in args])
         if flaky:
             attempts["n"] += 1
             if attempts["n"] <= flaky:
@@ -101,6 +101,8 @@ async def _call(tool, arguments, *, profile="full", config_overrides=None, handl
     patches = [mock.patch.object(server_module, name, default_handler) for name in (
         "delete_file_handler", "get_metadata_handler", "drive_search_advanced_handler",
         "calendar_delete_event_handler", "list_emails_handler",
+        "replace_text_handler", "clear_range_handler", "send_with_attachments_handler",
+        "bulk_undo_handler",
     )]
     # Fake ids have no Drive metadata; deletion reviews have their own tests.
     patches.append(mock.patch("workspace_operator.tool_router.prepare_review", return_value=(None, None)))
@@ -186,6 +188,27 @@ SCENARIOS = {
     "retries_transient_errors_then_succeeds": dict(tool="drive_read", arguments={"action": "metadata", "file_id": "F"}, config_overrides={"retry_attempts": 3}, flaky=2),
     "gives_up_after_configured_attempts": dict(tool="drive_read", arguments={"action": "metadata", "file_id": "F"}, config_overrides={"retry_attempts": 2}, flaky=5),
     "bulk_run_challenge": dict(tool="bulk_run", arguments={"plan_id": "bp_x", "confirm": True}),
+    "docs_edit_runs_without_human_approval": dict(
+        tool="docs_edit",
+        arguments={"action": "replace", "document_id": "d", "find": "x", "replace": "y", "confirm": True},
+    ),
+    "bulk_undo_runs_without_human_approval": dict(
+        tool="bulk_undo", arguments={"job_id": "bj_x", "confirm": True}
+    ),
+    "clear_range_requires_approval": dict(
+        tool="sheets_write",
+        arguments={"action": "clear", "spreadsheet_id": "s", "range_name": "A1:B2", "confirm": True},
+    ),
+    "attachment_send_requires_approval": dict(
+        tool="gmail_write",
+        arguments={
+            "action": "send_with_attachments",
+            "to": "me@example.com",
+            "subject": "S",
+            "body_text": "B",
+            "attachments": ["report.txt"],
+        },
+    ),
     "retired_drive_trash": dict(tool="drive_trash", arguments={"file_id": "f"}),
     "retired_gmail_delete": dict(tool="gmail_delete", arguments={"action": "email", "message_id": "m"}),
     "calendar_delete_challenge": dict(tool="calendar_delete", arguments={"event_id": "e"}),

@@ -1,8 +1,14 @@
 """Tests for Apps Script execution response formatting (no network)."""
 
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
-from workspace_operator.handlers.apps_script import format_script_response
+from workspace_operator.handlers.apps_script import (
+    format_script_response,
+    restore_script_backup_handler,
+)
 
 
 class SuccessTests(unittest.TestCase):
@@ -45,6 +51,23 @@ class ErrorTests(unittest.TestCase):
     def test_error_without_message(self):
         text = format_script_response("doWork", {"error": {}})
         self.assertIn("Apps Script execution failed", text)
+
+
+class RestoreBackupGuardTests(unittest.TestCase):
+    def test_backup_path_must_stay_inside_backup_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "outside.json"
+            outside.write_text("{}", encoding="utf-8")
+            config = SimpleNamespace(backup_dir=str(Path(tmp) / "backups"))
+            result = restore_script_backup_handler(config, None, str(outside))
+            self.assertIn("backup_path must be inside backup_dir", result)
+
+    def test_missing_backup_dir_refuses_arbitrary_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.json"
+            path.write_text("{}", encoding="utf-8")
+            result = restore_script_backup_handler(SimpleNamespace(), None, str(path))
+            self.assertIn("backup_dir is not configured", result)
 
 
 if __name__ == "__main__":
