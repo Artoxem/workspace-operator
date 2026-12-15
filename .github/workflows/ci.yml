@@ -85,6 +85,6 @@ jobs:
           python -m pip install build twine
           python -m build
           python -m twine check dist/*
-          python -m pip install --force-reinstall --no-deps dist/*.whl
+          python -m pip install --force-reinstall dist/*.whl
           workspace-operator version
           python -c "import workspace_operator.definitions as d; assert len(d.load_tools()) > 0"
