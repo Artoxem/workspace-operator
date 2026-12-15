@@ -103,6 +103,15 @@ class ToolCatalogTests(unittest.TestCase):
         self.assertIn(f"**{TOTAL} tools", read("README.md"))
         self.assertIn(f"tools-{TOTAL}-informational", read("README.md"))
 
+    def test_current_pitch_copy_uses_the_real_tool_count(self):
+        # LEARN and DISTRIBUTION kept pitching the old 39-tool surface after the
+        # 2.9.5 audit. Historical pages (VERSIONS, MIGRATION_2.0) may say 39.
+        for rel in ("LEARN.md", "docs/DISTRIBUTION.md", "docs/LAUNCH_PACKAGE.md"):
+            text = read(rel)
+            stale = re.findall(r"\b39 (?:consolidated |MCP )?tools\b", text)
+            with self.subTest(file=rel):
+                self.assertEqual(stale, [], f"stale tool count in {rel}")
+
 
 class DocumentationCoverageTests(unittest.TestCase):
     def test_troubleshooting_exists_and_is_linked(self):

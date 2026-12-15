@@ -101,12 +101,12 @@ compounds through listings and repeated useful content.
 
 Short (one line):
 
-> Google Workspace automation for AI agents: 39 MCP tools with bulk
+> Google Workspace automation for AI agents: 38 MCP tools with bulk
 > plan/confirm/undo for Drive, Gmail, Docs, Sheets.
 
 Medium (directories):
 
-> Workspace Operator is a local MCP server for Google Workspace. It exposes 39
+> Workspace Operator is a local MCP server for Google Workspace. It exposes 38
 > tools across Drive, Docs, Sheets, Gmail, Calendar, Tasks, Forms, Apps
 > Script and Postmaster. Bulk operations resolve a selector once, show a
 > five-item plan, then run in the background with progress, cancellation, a

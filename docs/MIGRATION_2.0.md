@@ -5,8 +5,9 @@
 > (`drive_trash` and `gmail_delete.email` no longer exist). The table is the 2.0
 > mapping; see [VERSIONS.md](VERSIONS.md) for the current surface.
 
-2.0 replaces 132 single-purpose tools with 39 consolidated tools. Most tools now
-take an `action`. The default profile is `core` (20 tools), not `full`.
+2.0 replaced 132 single-purpose tools with 39 consolidated tools (38 today; see
+[VERSIONS.md](VERSIONS.md)). Most tools now take an `action`. The default profile
+is `core` (20 tools), not `full`.
 
 ## Quick mapping
 
