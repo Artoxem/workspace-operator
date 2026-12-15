@@ -16,9 +16,33 @@ from .google_clients import api_client
 from .handlers import document_to_text
 from .text import clean_text, format_timestamp, parse_email_date
 
+RESOURCE_TOOLS = {
+    "gdrive://recent": "drive_read",
+    "gmail://inbox": "gmail_read",
+    "gcalendar://upcoming": "calendar_read",
+}
 
-def list_resources() -> List[types.Resource]:
-    return [
+RESOURCE_TEMPLATE_TOOLS = {
+    "gdrive://file/{file_id}": "drive_read",
+    "gsheets://{spreadsheet_id}/{range}": "sheets_read",
+    "gdocs://{document_id}": "read_doc",
+}
+
+
+def _resource_tool(uri: str) -> str:
+    if uri in RESOURCE_TOOLS:
+        return RESOURCE_TOOLS[uri]
+    if uri.startswith("gdrive://file/"):
+        return "drive_read"
+    if uri.startswith("gsheets://"):
+        return "sheets_read"
+    if uri.startswith("gdocs://"):
+        return "read_doc"
+    return ""
+
+
+def list_resources(allowed_tools: set[str] | None = None) -> List[types.Resource]:
+    resources = [
         types.Resource(
             uri="gdrive://recent",
             name="Recent Google Drive Files",
@@ -38,10 +62,13 @@ def list_resources() -> List[types.Resource]:
             mime_type="text/plain",
         ),
     ]
+    if allowed_tools is None:
+        return resources
+    return [item for item in resources if _resource_tool(str(item.uri)) in allowed_tools]
 
 
-def list_resource_templates() -> List[types.ResourceTemplate]:
-    return [
+def list_resource_templates(allowed_tools: set[str] | None = None) -> List[types.ResourceTemplate]:
+    templates = [
         types.ResourceTemplate(
             uri_template="gdrive://file/{file_id}",
             name="Google Drive File",
@@ -64,13 +91,27 @@ def list_resource_templates() -> List[types.ResourceTemplate]:
             mime_type="text/plain",
         ),
     ]
+    if allowed_tools is None:
+        return templates
+    return [
+        item
+        for item in templates
+        if RESOURCE_TEMPLATE_TOOLS.get(str(item.uri_template), "") in allowed_tools
+    ]
 
 
-async def read_resource(config: Config, uri: AnyUrl) -> Iterable[ReadResourceContents]:
+async def read_resource(
+    config: Config, uri: AnyUrl, *, allowed_tools: set[str] | None = None
+) -> Iterable[ReadResourceContents]:
 
     from .auth import get_creds
 
     uri_str = str(uri)
+    required_tool = _resource_tool(uri_str)
+    if allowed_tools is not None and required_tool and required_tool not in allowed_tools:
+        raise ValueError(
+            f"Resource '{uri_str}' is not available in the active tool profile."
+        )
 
     def _fetch() -> str:
         if uri_str == "gdrive://recent":

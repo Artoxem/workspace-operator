@@ -23,15 +23,41 @@ from .handlers import (
 )
 from .text import clean_text, format_timestamp, parse_email_date
 
+PROMPT_TOOLS = {
+    "summarize_inbox": frozenset({"gmail_read"}),
+    "analyze_spreadsheet": frozenset({"sheets_read"}),
+    "plan_week": frozenset({"calendar_read"}),
+    "search_drive": frozenset({"drive_search"}),
+    "weekly_review": frozenset({"gmail_read", "calendar_read", "drive_read"}),
+    "inbox_triage": frozenset({"gmail_read"}),
+    "compare_brief": frozenset({"compare_tables"}),
+}
 
-def list_prompts() -> List[types.Prompt]:
+
+def list_prompts(allowed_tools: set[str] | None = None) -> List[types.Prompt]:
     """Scenario prompts offered to MCP clients."""
-    return load_prompts()
+    prompts = load_prompts()
+    if allowed_tools is None:
+        return prompts
+    return [
+        prompt
+        for prompt in prompts
+        if PROMPT_TOOLS.get(prompt.name, frozenset()) <= allowed_tools
+    ]
 
 
 async def get_prompt(
-    config: Config, logger: logging.Logger, name: str, arguments: dict[str, str] | None
+    config: Config,
+    logger: logging.Logger,
+    name: str,
+    arguments: dict[str, str] | None,
+    *,
+    allowed_tools: set[str] | None = None,
 ) -> types.GetPromptResult:
+    if allowed_tools is not None:
+        required = PROMPT_TOOLS.get(name, frozenset())
+        if required and not required <= allowed_tools:
+            raise ValueError(f"Prompt '{name}' is not available in the active tool profile.")
 
 
     args = arguments or {}

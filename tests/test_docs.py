@@ -158,9 +158,9 @@ class DockerTests(unittest.TestCase):
         self.assertTrue(str(config["token_file"]).startswith("/home/app/"))
         self.assertTrue(str(config["log_file"]).startswith("/home/app/data"))
         scopes = " ".join(config["scopes"])
-        self.assertIn("https://www.googleapis.com/auth/presentations", scopes)
+        self.assertNotIn("https://www.googleapis.com/auth/presentations", scopes)
         self.assertIn("https://www.googleapis.com/auth/tasks", scopes)
-        self.assertEqual(len(config["scopes"]), 14)
+        self.assertEqual(len(config["scopes"]), 13)
 
     def test_dockerfile_is_safe(self):
         text = read("Dockerfile")
@@ -349,10 +349,10 @@ class ConfigExampleTests(unittest.TestCase):
     def test_config_example_scopes(self):
         data = yaml.safe_load(read("config.example.yaml"))
         self.assertIn("tool_profile", data)
-        self.assertIn(
+        self.assertNotIn(
             "https://www.googleapis.com/auth/presentations", data["scopes"]
         )
-        self.assertEqual(len(data["scopes"]), 14)
+        self.assertEqual(len(data["scopes"]), 13)
 
 
 

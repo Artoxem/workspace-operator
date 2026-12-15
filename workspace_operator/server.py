@@ -176,14 +176,16 @@ def create_server(config: Config, logger) -> Server:
         )
     except ProfileError as exc:
         raise SystemExit(f"Configuration error: {exc}") from exc
+    visible_tool_names = {tool.name for tool in surface}
 
     server = Server(
         "Workspace Operator",
         version=__version__,
         instructions=(
             "Workspace Operator exposes Google Workspace through a compact, "
-            "action-based tool surface. Start with workspace_search for unknown "
-            "ids; read before writing. Files and messages are never moved or "
+            "action-based tool surface. Start with drive_search or gmail_read "
+            "search for unknown ids (workspace_search is internal-only); read "
+            "before writing. Files and messages are never moved or "
             "deleted by a direct tool: plan it with bulk_plan(domain='drive' or "
             "'gmail', action='move'/'trash'/'archive', selector={'ids': [...]} or "
             "{'query': '…'}), then call bulk_run. One item is a list of one id. "
@@ -256,19 +258,21 @@ def create_server(config: Config, logger) -> Server:
     # ------------------------------------------------------------------
 
     async def handle_list_resources() -> List[types.Resource]:
-        return list_resources()
+        return list_resources(visible_tool_names)
 
     async def handle_list_resource_templates() -> List[types.ResourceTemplate]:
-        return list_resource_templates()
+        return list_resource_templates(visible_tool_names)
 
     async def handle_read_resource(uri: AnyUrl) -> Iterable[ReadResourceContents]:
-        return await read_resource(config, uri)
+        return await read_resource(config, uri, allowed_tools=visible_tool_names)
 
     async def handle_list_prompts() -> List[types.Prompt]:
-        return list_prompts()
+        return list_prompts(visible_tool_names)
 
     async def handle_get_prompt(name: str, arguments: dict[str, str] | None) -> types.GetPromptResult:
-        return await get_prompt(config, logger, name, arguments)
+        return await get_prompt(
+            config, logger, name, arguments, allowed_tools=visible_tool_names
+        )
 
     # MCP SDK 2.x registers handlers explicitly; the decorator API is gone.
     async def _list_tools(_context, _params):

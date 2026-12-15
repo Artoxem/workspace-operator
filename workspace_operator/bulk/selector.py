@@ -91,10 +91,11 @@ def _folder_tree(service, root_id: str, logger: logging.Logger, *, strict=False,
     """Breadth-first list of a folder and its descendants, capped."""
     seen = {root_id}
     queue = [root_id]
-    while queue and len(seen) < MAX_FOLDERS:
+    overflow = False
+    while queue and not overflow:
         current = queue.pop(0)
         token = None
-        while len(seen) < MAX_FOLDERS:
+        while True:
             response = (
                 service.files()
                 .list(
@@ -114,12 +115,17 @@ def _folder_tree(service, root_id: str, logger: logging.Logger, *, strict=False,
             for entry in response.get("files", []):
                 folder_id = entry.get("id")
                 if folder_id and folder_id not in seen:
+                    if len(seen) >= MAX_FOLDERS:
+                        overflow = True
+                        break
                     seen.add(folder_id)
                     queue.append(folder_id)
+            if overflow:
+                break
             token = response.get("nextPageToken")
             if not token:
                 break
-    if len(seen) >= MAX_FOLDERS:
+    if overflow:
         if strict:
             raise BulkError("recursive move selector reached the folder cap; narrow the move selector")
         logger.warning("bulk selector: folder tree capped at %s folders", MAX_FOLDERS)
