@@ -97,14 +97,13 @@ def check_config(config: Config) -> List[Check]:
         audit = Path(config.audit_log).expanduser()
         checks.append(Check("audit directory", audit.parent.exists(), str(audit.parent), critical=False))
 
-    checks.append(
-        Check(
-            "tool profile",
-            config.tool_profile in PROFILES,
-            config.tool_profile,
-            critical=True,
-        )
-    )
+    from .profiles import ProfileError, resolve_profile
+
+    try:
+        resolved_profile = resolve_profile(config.tool_profile)
+        checks.append(Check("tool profile", True, resolved_profile.name, critical=True))
+    except ProfileError as exc:
+        checks.append(Check("tool profile", False, str(exc), critical=True))
     checks.append(Check("dry run", True, "enabled" if config.dry_run else "disabled", critical=False))
     checks.extend(check_security(config))
     return checks
@@ -297,8 +296,18 @@ def check_approval_browser(config: Config) -> List[Check]:
 
     checks: List[Check] = []
     base = (config.approval_url or "").rstrip("/")
+    in_container = Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
     if not base:
         checks.append(Check("approval page", False, "approval_url is not set", critical=False))
+    elif in_container:
+        checks.append(
+            Check(
+                "approval page",
+                True,
+                f"{base} (host-side URL; probe it from the host with doctor)",
+                critical=False,
+            )
+        )
     else:
         status, detail = _probe_health(base)
         if status == 200 and "Workspace Operator" in detail:

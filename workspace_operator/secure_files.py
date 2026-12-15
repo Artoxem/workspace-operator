@@ -42,6 +42,33 @@ SECRET_FILE_NAMES = frozenset(
 SECRET_NAME_PREFIXES = (".env", "token.json.", "client_secret")
 SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
 _BROAD_GROUPS = ("everyone", "builtin\\users", "authenticated users", "\\users:")
+# Host bind mounts on Docker Desktop (Windows/macOS) expose mode bits that do
+# not reflect the host ACL (typically 0777).  The host-side ACL is still what
+# protects the file, so do not report a misleading POSIX warning for them.
+_HOST_BIND_FS_TYPES = frozenset(
+    {"9p", "virtiofs", "osxfs", "grpcfuse", "fuse.osxfs", "drvfs"}
+)
+
+
+def _filesystem_type(path: Path) -> str:
+    try:
+        target = str(path.resolve())
+        best_mount = ""
+        best_type = ""
+        with open("/proc/mounts", "r", encoding="utf-8") as mounts:
+            for line in mounts:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                mount = parts[1].replace("\\040", " ")
+                normalized = mount.rstrip("/") or "/"
+                if target == normalized or target.startswith(normalized + "/"):
+                    if len(normalized) >= len(best_mount):
+                        best_mount = normalized
+                        best_type = parts[2]
+        return best_type
+    except OSError:
+        return ""
 
 
 def restrict_to_owner(path: Path) -> None:
@@ -199,6 +226,8 @@ def audit_permissions(paths: Iterable[Path]) -> List[str]:
                     )
                     break
         else:
+            if _filesystem_type(path) in _HOST_BIND_FS_TYPES:
+                continue
             mode = path.stat().st_mode & 0o077
             if mode:
                 warnings.append(f"{path}: permissions {oct(path.stat().st_mode & 0o777)} allow other users")

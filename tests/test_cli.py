@@ -105,6 +105,13 @@ class ConfigCheckTests(unittest.TestCase):
             self.assertFalse(profile.ok)
             self.assertTrue(profile.critical)
 
+    def test_full_alias_resolves_to_internal_in_doctor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checks = check_config(make_config(tmp, tool_profile="full"))
+            profile = next(check for check in checks if check.name == "tool profile")
+            self.assertTrue(profile.ok)
+            self.assertEqual(profile.detail, "internal")
+
 
 class TokenCheckTests(unittest.TestCase):
     def test_missing_token(self):
