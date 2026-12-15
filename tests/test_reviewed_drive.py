@@ -162,7 +162,9 @@ def test_draft_deletion_review_reaches_the_page(tmp_path):
           mock.patch.object(ApprovalStore, "request", signal_request),
           mock.patch("workspace_operator.tool_router.prepare_review", return_value=(review, None)),
           mock.patch.object(server, "delete_draft_tool", return_value="DELETED") as handler):
-        waiting = pool.submit(call, client, "gmail_delete", {"action": "draft", "draft_id": "D1"})
+        waiting = pool.submit(
+            call, client, "gmail_delete", {"action": "draft", "draft_id": "D1", "confirm": True}
+        )
         assert requested.wait(5)
         handler.assert_not_called()
         rid = browser_review(client, queue, check=("quarterly plan", "Drafts", "Trash"), action="approve")

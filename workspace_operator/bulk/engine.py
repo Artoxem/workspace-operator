@@ -311,7 +311,7 @@ def _run_gmail(
     event = CONTROLS.get(job.id)
     skip = store.completed_ids(config, job.id)
     items = [item for item in plan.items if item["id"] not in skip]
-    counters = _count_existing(config, job.id)
+    counters = _initial_counts(config, job.id, skip)
     job.total = len(plan.items)
     job.done = counters["done"]
     job.ok = counters["ok"]
@@ -402,6 +402,19 @@ def _count_existing(config: Config, job_id: str) -> Dict[str, int]:
     return counts
 
 
+def _initial_counts(config: Config, job_id: str, completed: set) -> Dict[str, int]:
+    """Counters for a fresh or resumed run, ignoring retried failed items."""
+    latest: Dict[str, str] = {}
+    for record in store.read_results(config, job_id):
+        item_id = record.get("id")
+        status = record.get("status")
+        if isinstance(item_id, str) and item_id in completed and status in ("ok", "skipped"):
+            latest[item_id] = status
+    ok = sum(1 for status in latest.values() if status == "ok")
+    skipped = sum(1 for status in latest.values() if status == "skipped")
+    return {"done": ok + skipped, "ok": ok, "skipped": skipped, "failed": 0}
+
+
 def _run(
     config: Config,
     job: Job,
@@ -415,7 +428,7 @@ def _run(
     event = CONTROLS.get(job.id)
     skip = store.completed_ids(config, job.id)
     items = [item for item in plan.items if item["id"] not in skip]
-    counters = _count_existing(config, job.id)
+    counters = _initial_counts(config, job.id, skip)
     job.done = counters["done"]
     job.ok = counters["ok"]
     job.skipped = counters["skipped"]

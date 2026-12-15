@@ -87,9 +87,12 @@ def _parse_iso(value: Optional[str]) -> Optional[datetime]:
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 def _gmail_item(message: Dict[str, Any], headers: Dict[str, str], snippet: str) -> Dict[str, Any]:
@@ -295,7 +298,15 @@ def workspace_search_handler(
                 logger.warning("workspace_search calendar failed: %s", exc)
                 errors.append(f"calendar: {exc}")
 
-        items.sort(key=lambda item: item["date"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        def sort_key(item: Dict[str, Any]) -> datetime:
+            value = item.get("date")
+            if value is None:
+                return datetime.min.replace(tzinfo=timezone.utc)
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
+            return value
+
+        items.sort(key=sort_key, reverse=True)
         return _render(query, items, errors)
     except Exception as exc:  # noqa: BLE001
         return f"Error searching workspace: {exc}"

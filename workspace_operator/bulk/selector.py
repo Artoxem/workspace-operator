@@ -189,7 +189,7 @@ def resolve_drive(
             keep(_item_from(meta, for_move))
             if len(items) > max_items:
                 break
-        if len(items) > max_items or (for_move and len(explicit) > max_items + 1):
+        if len(items) > max_items or len(explicit) > max_items + 1:
             truncated = True
     else:
         base_query = build_query(selector)

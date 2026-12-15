@@ -171,8 +171,13 @@ def plan_bulk(
 
     is_move = (domain, action) == ("drive", "move")
     explicit = [str(value) for value in selector.get("ids") or [] if str(value).strip()]
-    if is_move and "ids" in selector and not explicit:
-        return _json({"ok": False, "error": "move requires at least one eligible file ID"})
+    if "ids" in selector and not explicit:
+        message = (
+            "move requires at least one eligible file ID"
+            if is_move
+            else "selector.ids is empty; pass at least one ID or omit ids to use a query"
+        )
+        return _json({"ok": False, "error": message})
     if explicit and selector.get("query"):
         return _json(
             {"ok": False, "error": "selector.ids cannot be combined with selector.query"}

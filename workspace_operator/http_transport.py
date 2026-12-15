@@ -775,8 +775,9 @@ def serve_http(server, config, logger: logging.Logger, options: HttpOptions, ver
     from .server import create_server
 
     servers = {"/mcp": server}
-    profile_paths = [("/mcp/read", "read-only")]
+    profile_paths = []
     if str(config.google_backend or "").strip().lower() == "mcp":
+        profile_paths.append(("/mcp/read", "read-only"))
         profile_paths.append(("/mcp/external", "external"))
     for path, profile in profile_paths:
         if profile != config.tool_profile:

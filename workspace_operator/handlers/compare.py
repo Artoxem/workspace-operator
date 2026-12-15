@@ -49,29 +49,46 @@ def diff_tables(
         raise ValueError("both tables must contain at least a header row")
 
     width = max(max(len(row) for row in a), max(len(row) for row in b))
-    names_a = [clean_text(cell) for cell in a[0]] if header else []
-    names_b = [clean_text(cell) for cell in b[0]] if header else []
-    header_names = (names_a or names_b) + [f"column {index + 1}" for index in range(width)]
-    header_names = header_names[:width]
+    def padded_names(row: List[str]) -> List[str]:
+        names = [clean_text(cell) for cell in row][:width]
+        names += ["" for _ in range(width - len(names))]
+        for index, name in enumerate(names):
+            if not name:
+                names[index] = f"column {index + 1}"
+        return names
 
-    key_index = _resolve_key(header_names, key_column, width)
-    key_name = header_names[key_index]
+    if header:
+        names_a = padded_names(a[0])
+        names_b = padded_names(b[0])
+        key_index_a = _resolve_key(names_a, key_column, width)
+        key_index_b = _resolve_key(names_b, key_column, width)
+        key_name = names_a[key_index_a]
+        # Match data columns by header name, not by position.
+        columns = [name for index, name in enumerate(names_a) if index != key_index_a]
+        for index, name in enumerate(names_b):
+            if index != key_index_b and name not in columns:
+                columns.append(name)
+    else:
+        names_a = names_b = [f"column {index + 1}" for index in range(width)]
+        key_index_a = key_index_b = _resolve_key(names_a, key_column, width)
+        key_name = names_a[key_index_a]
+        columns = [name for index, name in enumerate(names_a) if index != key_index_a]
 
-    def to_map(rows: List[List[str]]) -> Dict[str, List[str]]:
+    def to_map(rows: List[List[str]], names: List[str], key_index: int) -> Dict[str, Dict[str, str]]:
         data = rows[1:] if header else rows
-        mapping: Dict[str, List[str]] = {}
+        mapping: Dict[str, Dict[str, str]] = {}
         for row in data:
             padded = row + [""] * (width - len(row))
             key = clean_text(padded[key_index])
             if not key:
                 continue
-            mapping.setdefault(key, [clean_text(cell) for cell in padded])
+            values = {name: clean_text(padded[index]) for index, name in enumerate(names)}
+            mapping.setdefault(key, values)
         return mapping
 
-    map_a = to_map(a)
-    map_b = to_map(b)
+    map_a = to_map(a, names_a, key_index_a)
+    map_b = to_map(b, names_b, key_index_b)
 
-    columns = [index for index in range(width) if index != key_index]
     added = [key for key in map_b if key not in map_a]
     removed = [key for key in map_a if key not in map_b]
 
@@ -82,13 +99,13 @@ def diff_tables(
         before = map_a[key]
         after = map_b[key]
         differences = []
-        for index in columns:
-            old = before[index] if index < len(before) else ""
-            new = after[index] if index < len(after) else ""
+        for name in columns:
+            old = before.get(name, "")
+            new = after.get(name, "")
             if old != new:
                 differences.append(
                     {
-                        "column": header_names[index],
+                        "column": name,
                         "before": old,
                         "after": new,
                     }
@@ -98,7 +115,7 @@ def diff_tables(
 
     return {
         "key": key_name,
-        "columns": [header_names[index] for index in columns],
+        "columns": columns,
         "added": added,
         "removed": removed,
         "changed": changed,

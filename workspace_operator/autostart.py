@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import os
-import subprocess
+import shutil
+import subprocess  # nosec B404
 import sys
 import tempfile
 from pathlib import Path
 from typing import Optional
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape  # nosec B406 - escaping output, not parsing XML
 
 TASK_NAME = "Workspace Operator approvals watch"
 WINDOWS_NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
+
+
+def _schtasks() -> str:
+    return shutil.which("schtasks") or "schtasks"
 
 
 def build_watch_arguments(url: str, config_path: Optional[str] = None, log_file: Optional[str] = None,
@@ -123,8 +128,8 @@ def install_autostart(
         handle.write(xml)
         xml_path = handle.name
     try:
-        result = subprocess.run(
-            ["schtasks", "/Create", "/TN", task_name, "/XML", xml_path, "/F"],
+        result = subprocess.run(  # noqa: S603  # nosec B603 B607
+            [_schtasks(), "/Create", "/TN", task_name, "/XML", xml_path, "/F"],
             capture_output=True, text=True, check=False,
         )
     finally:
@@ -136,8 +141,8 @@ def install_autostart(
         detail = (result.stderr or result.stdout).strip()
         raise RuntimeError(f"Could not register the Windows scheduled task: {detail}")
     # Start it now so approvals work without waiting for the next logon.
-    subprocess.run(
-        ["schtasks", "/Run", "/TN", task_name],
+    subprocess.run(  # noqa: S603  # nosec B603 B607
+        [_schtasks(), "/Run", "/TN", task_name],
         capture_output=True, text=True, check=False,
     )
     return (
@@ -150,8 +155,8 @@ def install_autostart(
 def uninstall_autostart(*, task_name: str = TASK_NAME) -> str:
     if os.name != "nt":
         raise RuntimeError("Remove the systemd/launchd unit manually on this platform.")
-    result = subprocess.run(
-        ["schtasks", "/Delete", "/TN", task_name, "/F"],
+    result = subprocess.run(  # noqa: S603  # nosec B603 B607
+        [_schtasks(), "/Delete", "/TN", task_name, "/F"],
         capture_output=True, text=True, check=False,
     )
     if result.returncode != 0:

@@ -95,8 +95,8 @@ def sort_range_handler(
         end_col = grid.get("endColumnIndex")
         if end_col is None:
             return "Error: the range must name explicit columns."
-        dimension_index = start_col + column - 1
-        if dimension_index >= end_col:
+        dimension_index = column - 1
+        if dimension_index >= end_col - start_col:
             return "Error: column is outside the range."
 
         request: Dict[str, Any] = {

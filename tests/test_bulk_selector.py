@@ -82,6 +82,14 @@ def resolve(files, selector_dict, max_items=10, **kwargs):
 
 
 class ResolveDriveTests(unittest.TestCase):
+    def test_explicit_ids_truncation_is_reported_even_with_missing_ids(self):
+        files = FakeDriveFiles(by_id={
+            "id1": meta(1), "id2": meta(2), "id3": meta(3),
+        })
+        result = resolve(files, {"ids": ["missing", "id1", "id2", "id3"]}, max_items=2)
+        self.assertEqual([i["id"] for i in result["items"]], ["id1", "id2"])
+        self.assertTrue(result["truncated"])
+
     def test_pagination_collects_all_pages(self):
         files = FakeDriveFiles(pages=[
             {"files": [meta(1), meta(2)], "nextPageToken": "1"},

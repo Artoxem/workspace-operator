@@ -384,8 +384,8 @@ def cmd_approvals(args: argparse.Namespace) -> int:
                 raise
             return 0
         if action == "install-autostart":
-            from .autostart import install_autostart
             from .approvals import approval_root
+            from .autostart import install_autostart
 
             browser_url = getattr(args, "url", None) or config.approval_url
             if not browser_url:

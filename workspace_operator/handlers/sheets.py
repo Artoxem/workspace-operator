@@ -379,37 +379,29 @@ def sheet_find_replace_handler(
         if not find_text:
             return "Error: find_text is required."
 
-        result = get_values(config, logger, spreadsheet_id, range_name)
-        values = result.get("values", [])
+        if not range_name:
+            return "Error: range_name is required."
 
-        if not values:
-            return "No data found."
-
-        matches = []
-        updated = []
-
-        for r, row in enumerate(values):
-            new_row = list(row)
-            row_changed = False
-            for c, cell in enumerate(row):
-                if cell is None:
-                    continue
-                cell_str = str(cell)
-                hay = cell_str if match_case else cell_str.lower()
-                needle = find_text if match_case else find_text.lower()
-                if needle in hay:
-                    row_changed = True
-                    new_value = (
-                        cell_str.replace(find_text, replace_text)
-                        if match_case
-                        else _replace_ci(cell_str, find_text, replace_text)
-                    )
-                    new_row[c] = new_value
-                    matches.append((r + 1, c + 1, cell_str, new_value))
-            updated.append(new_row if row_changed else row)
-
-        # Dry-run preview for safe inspection
         if dry_run:
+            result = get_values(config, logger, spreadsheet_id, range_name)
+            values = result.get("values", [])
+            if not values:
+                return "No data found."
+            matches = []
+            needle = find_text if match_case else find_text.lower()
+            for r, row in enumerate(values):
+                for c, cell in enumerate(row):
+                    if cell is None:
+                        continue
+                    cell_str = str(cell)
+                    hay = cell_str if match_case else cell_str.lower()
+                    if needle in hay:
+                        new_value = (
+                            cell_str.replace(find_text, replace_text)
+                            if match_case
+                            else _replace_ci(cell_str, find_text, replace_text)
+                        )
+                        matches.append((r + 1, c + 1, cell_str, new_value))
             preview = matches[:20]
             output = f"🔍 DRY RUN: Found {len(matches)} matches\n"
             if preview:
@@ -420,10 +412,30 @@ def sheet_find_replace_handler(
             logger.info("Find/replace dry-run: %s matches=%s", range_name, len(matches))
             return output
 
-        update_values(config, logger, spreadsheet_id, range_name, updated)
+        # Apply through Sheets' native findReplace so formulas, types and
+        # untouched cells in the range are preserved.
+        from .formatting import _grid_range, _resolve_sheet, _sheet_lookup, parse_a1_range
 
-        logger.info("Find/replace applied: %s matches=%s", range_name, len(matches))
-        return f"✅ Replaced {len(matches)} occurrence(s)."
+        meta = get_spreadsheet_content(config, logger, spreadsheet_id)
+        sheet = _resolve_sheet(_sheet_lookup(meta), None, range_name)
+        grid = _grid_range(sheet["sheetId"], parse_a1_range(range_name))
+        request = {
+            "findReplace": {
+                "find": find_text,
+                "replacement": replace_text,
+                "matchCase": bool(match_case),
+                "includeFormulas": True,
+                "range": grid,
+            }
+        }
+        response = batch_update_spreadsheet(config, logger, spreadsheet_id, [request])
+        replies = response.get("replies", []) if isinstance(response, dict) else []
+        changed = 0
+        if replies and isinstance(replies[0], dict):
+            changed = int((replies[0].get("findReplace") or {}).get("occurrencesChanged") or 0)
+
+        logger.info("Find/replace applied: %s matches=%s", range_name, changed)
+        return f"✅ Replaced {changed} occurrence(s)."
     except Exception as e:
         logger.error("Error in find/replace: %s", str(e))
         return f"Error: in find/replace: {str(e)}"
@@ -432,7 +444,7 @@ def sheet_find_replace_handler(
 def _replace_ci(text: str, find_text: str, replace_text: str) -> str:
     """Case-insensitive replace preserving original casing where possible."""
     pattern = re.compile(re.escape(find_text), re.IGNORECASE)
-    return pattern.sub(replace_text, text)
+    return pattern.sub(lambda _match: replace_text, text)
 
 
 def sheet_create_named_range_handler(

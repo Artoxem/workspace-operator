@@ -160,7 +160,7 @@ def modify_messages_handler(
                         logger=logger,
                     )
                 except Exception as exc:
-                    return f"Updated {updated} of {len(message_ids)} message(s), then stopped: {exc}"
+                    return f"Error: Updated {updated} of {len(message_ids)} message(s), then stopped: {exc}"
                 updated += 1
             logger.info(
                 "Modified %s messages (add=%s remove=%s)",

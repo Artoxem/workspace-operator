@@ -614,7 +614,9 @@ def gmail_label_apply_handler(
             return "Error: label_name is required."
 
         if config.google_backend == "mcp":
-            label_id = _get_or_create_label_id_mcp(config, logger, label_name, create_if_missing)
+            label_id = _get_or_create_label_id_mcp(
+                config, logger, label_name, create_if_missing and not dry_run
+            )
             if not label_id:
                 return f"Error: Label not found: {label_name}"
 
@@ -640,7 +642,7 @@ def gmail_label_apply_handler(
                     )
                 except Exception as exc:
                     return (
-                        f"Applied label '{label_name}' to {applied} of "
+                        f"Error: applied label '{label_name}' to {applied} of "
                         f"{len(message_ids)} message(s), then stopped: {exc}"
                     )
                 applied += 1
@@ -648,7 +650,9 @@ def gmail_label_apply_handler(
             return f"✅ Label '{label_name}' applied to {applied} message(s)."
 
         service = api_client(config, "gmail", "v1")
-        label_id = _get_or_create_label_id(service, label_name, create_if_missing)
+        label_id = _get_or_create_label_id(
+            service, label_name, create_if_missing and not dry_run
+        )
         if not label_id:
             return f"Error: Label not found: {label_name}"
 

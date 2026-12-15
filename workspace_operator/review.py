@@ -125,6 +125,4 @@ def prepare_review(config: Config, legacy_name: str, arguments: Dict[str, Any], 
         return drive_trash_review(config, str(arguments["file_id"])), None
     if legacy_name == "delete_email" and arguments.get("message_id"):
         return gmail_trash_review(config, str(arguments["message_id"])), None
-    if legacy_name == "gmail_delete_draft" and arguments.get("draft_id"):
-        return gmail_draft_review(config, str(arguments["draft_id"])), None
     return None, None

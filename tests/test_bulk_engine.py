@@ -361,6 +361,9 @@ class RunJobTests(unittest.TestCase):
         self.assertEqual(touched, ["id1", "id2"])
         self.assertEqual(done.state, "completed")
         self.assertEqual(done.total, 3)
+        self.assertEqual(done.done, 3)
+        self.assertEqual(done.ok, 3)
+        self.assertEqual(done.failed, 0)
 
     def test_resume_rejects_changed_move_snapshot_even_if_plan_id_matches(self):
         plan = make_plan(action="move", count=1)

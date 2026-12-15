@@ -165,6 +165,16 @@ class GmailActionTests(unittest.TestCase):
 
 
 class ShareValidationTests(unittest.TestCase):
+    def test_empty_ids_do_not_select_everything(self):
+        with tempfile.TemporaryDirectory() as directory:
+            payload = json.loads(
+                service.plan_bulk(
+                    make_config(directory), LOGGER, "gmail", "trash", selector={"ids": []}
+                )
+            )
+        self.assertFalse(payload["ok"])
+        self.assertIn("ids is empty", payload["error"])
+
     def test_anyone_requires_allow_public(self):
         with self.assertRaises(Exception):
             service._validate_options(
