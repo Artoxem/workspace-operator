@@ -46,7 +46,7 @@ Expected output:
 
 ```text
 $ curl http://127.0.0.1:8765/healthz
-{"status":"ok","server":"Workspace Operator","version":"2.11.0","transport":"streamable-http","stateless":true}
+{"status":"ok","server":"Workspace Operator","version":"2.12.0","transport":"streamable-http","stateless":true}
 ```
 
 `docker compose ps` reports `Up (healthy)` — the image has a built-in healthcheck

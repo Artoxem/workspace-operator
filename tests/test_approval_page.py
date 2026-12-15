@@ -91,15 +91,17 @@ def test_bulk_review_explains_its_actual_reversal_path(page, operation, expected
     assert expected in response.text
 
 
-def test_large_review_is_grouped_and_stays_small(page):
+def test_large_review_lists_every_file_in_collapsible_groups(page):
     client, queue, _ = page
     record = queue.request("bulk_run", None, {"plan_id": "bp_x"}, review=move_review(500))
     response, _ = request_page(client, queue, record)
     text = response.text
     assert "320 file(s) from <bdi>Inbox</bdi>" in text
-    assert "and 310 more" in text
+    assert "and 310 more" not in text
+    assert text.count("<tr><td class='name'>") == 500
+    assert "<details>" in text, "large groups stay collapsed"
     assert "show all 500 files" in text
-    assert len(text) < 20000, f"compact page grew to {len(text)} bytes"
+    assert len(text) < 100000, f"compact page grew to {len(text)} bytes"
     assert "ID-FILE-" not in text, "file ids must stay out of the page"
     assert "fingerprint" in text
 
@@ -248,6 +250,52 @@ def test_gmail_review_lists_and_exports_every_message(page):
 
     # Every row carries the same fingerprint: the list you checked is the one that runs.
     assert len({row["fingerprint"] for row in rows}) == 1
+
+
+def test_gmail_review_with_full_metadata_shows_every_message_by_sender_and_subject(page):
+    """New Gmail plans carry metadata for the whole batch, not just five rows."""
+    from workspace_operator.bulk.models import Plan
+    from workspace_operator.bulk.review import review_for
+
+    client, queue, _ = page
+    total = 62
+    plan = Plan(
+        "bp_gmail", "gmail", "trash", {}, {"query": "label:inbox"},
+        "2026-01-01T00:00:00+00:00", "2099-01-01T00:00:00+00:00",
+        items=[
+            {"id": f"MSG-{index:04d}", "name": "", "size": 0, "mimeType": "message/rfc822"}
+            for index in range(total)
+        ],
+        sample=[
+            {"id": f"MSG-{index:04d}", "subject": f"Subject {index}",
+             "from": f"Sender {index} <sender{index}@example.test>",
+             "date": "Mon, 01 Jan 2026 10:00:00 +0000",
+             "snippet": f"Preview text {index}"}
+            for index in range(total)
+        ],
+    )
+    review = review_for(plan)
+    assert review["total"] == total and review["preview"] == total
+
+    record = queue.request("bulk_run", None, {"plan_id": "bp_x"}, review=review)
+    compact, secret = request_page(client, queue, record)
+    assert compact.text.count("<tr><td class='name'>") == total
+    assert "Showing the first" not in compact.text
+    assert "unknown sender" not in compact.text
+    assert "Subject 61" in compact.text and "Sender 61 &lt;sender61@example.test&gt;" in compact.text
+    assert "Mon, 01 Jan 2026 10:00:00 +0000" in compact.text
+
+    full, _ = request_page(client, queue, record, "&all=1")
+    assert full.text.count("<tr><td class='name'>") == total
+    assert "unknown sender" not in full.text
+    assert "message MSG-0061" not in full.text
+
+    response = client.get(f"/approvals/{record['id']}/manifest.csv?k={secret}")
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert len(rows) == total
+    assert rows[-1]["name"] == "Subject 61"
+    assert rows[-1]["source_folders"] == "Sender 61 <sender61@example.test>"
+    assert rows[-1]["date"] == "Mon, 01 Jan 2026 10:00:00 +0000"
 
 
 def test_upload_review_shows_size_and_type_without_ids(page):

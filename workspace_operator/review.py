@@ -13,9 +13,11 @@ from typing import Any, Dict, List
 
 from .config import Config
 from .google_clients import api_client
+from .text import clean_text
 
 FOLDER_MIME = "application/vnd.google-apps.folder"
 TRASH_DESTINATION = {"id": "trash", "name": "Trash · recoverable 30 days"}
+GMAIL_TRASH_DESTINATION = {"id": "trash", "name": "Gmail Trash · recoverable 30 days"}
 _CHILD_LIMIT = 1000
 
 
@@ -49,16 +51,22 @@ def drive_trash_review(config: Config, file_id: str) -> Dict[str, Any]:
         "sources": _parent_entries(files, meta.get("parents") or []),
     }
     if meta.get("mimeType") == FOLDER_MIME:
-        children = files.list(
-            q=f"'{meta['id']}' in parents and trashed = false",
-            fields="files(id,name,mimeType),nextPageToken",
-            pageSize=_CHILD_LIMIT,
-        ).execute()
-        found = children.get("files") or []
-        item["children"] = len(found)
-        item["children_sample"] = [child.get("name") for child in found[:10]]
-        if children.get("nextPageToken"):
-            item["children_at_least"] = True
+        children_names: List[str] = []
+        token = None
+        while True:
+            children = files.list(
+                q=f"'{meta['id']}' in parents and trashed = false",
+                fields="files(id,name,mimeType),nextPageToken",
+                pageSize=_CHILD_LIMIT,
+                pageToken=token,
+            ).execute()
+            found = children.get("files") or []
+            children_names.extend(str(child.get("name") or "") for child in found)
+            token = children.get("nextPageToken")
+            if not token:
+                break
+        item["children"] = len(children_names)
+        item["children_sample"] = children_names
     return {"operation": "trash", "destination": TRASH_DESTINATION, "items": [item]}
 
 
@@ -87,10 +95,12 @@ def gmail_trash_review(config: Config, message_id: str) -> Dict[str, Any]:
         "name": subject,
         "sources": [{"id": "inbox", "name": sender}],
         "mime_type": "message/rfc822",
+        "snippet": clean_text(message.get("snippet", ""), limit=140),
+        "date": headers.get("date") or "",
     }
     if message.get("internalDate"):
         item["date_ms"] = message["internalDate"]
-    return {"operation": "trash", "destination": TRASH_DESTINATION, "items": [item]}
+    return {"operation": "trash", "destination": GMAIL_TRASH_DESTINATION, "items": [item]}
 
 
 def gmail_draft_review(config: Config, draft_id: str) -> Dict[str, Any]:

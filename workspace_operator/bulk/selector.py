@@ -357,13 +357,13 @@ def resolve_gmail(
     selector: Dict[str, Any],
     max_items: int,
     logger: Optional[logging.Logger] = None,
-    sample_size: int = 5,
 ) -> Dict[str, Any]:
     """Resolve a Gmail selector into a capped message-id snapshot.
 
-    Only the first ``sample_size`` messages get subject, sender and snippet
-    metadata; the rest stay ids, so a large plan does not turn into hundreds
-    of metadata calls.
+    Every matched message gets subject, sender, date and snippet metadata via
+    Gmail's batch endpoint, so the approval review can describe the whole plan
+    instead of listing most messages by bare id. A failed metadata lookup
+    degrades to an entry with empty fields rather than dropping the message.
     """
     logger = logger or logging.getLogger(__name__)
     service = build("gmail", "v1", credentials=creds, cache_discovery=False)
@@ -427,36 +427,7 @@ def resolve_gmail(
     else:
         ids = ids[:max_items]
 
-    preview_limit = max(1, min(int(sample_size or 5), 20))
-    sample = []
-    for message_id in ids[:preview_limit]:
-        try:
-            message = (
-                service.users()
-                .messages()
-                .get(
-                    userId="me",
-                    id=message_id,
-                    format="metadata",
-                    metadataHeaders=["Subject", "From", "Date"],
-                )
-                .execute()
-            )
-            headers = {
-                header.get("name", ""): header.get("value", "")
-                for header in message.get("payload", {}).get("headers", [])
-            }
-            sample.append(
-                {
-                    "id": message_id,
-                    "subject": headers.get("Subject", ""),
-                    "from": headers.get("From", ""),
-                    "date": headers.get("Date", ""),
-                    "snippet": clean_snippet(message.get("snippet", "")),
-                }
-            )
-        except HttpError:
-            sample.append({"id": message_id, "subject": "", "from": "", "date": "", "snippet": ""})
+    sample = _gmail_metadata(service, ids, logger)
 
     items = [{"id": message_id, "name": "", "size": 0, "mimeType": "message/rfc822"} for message_id in ids]
     return {
@@ -465,3 +436,86 @@ def resolve_gmail(
         "truncated": truncated,
         "warnings": warnings,
     }
+
+
+GMAIL_METADATA_HEADERS = ["Subject", "From", "Date"]
+GMAIL_METADATA_BATCH = 50
+
+
+def _empty_gmail_preview(message_id: str) -> Dict[str, Any]:
+    return {"id": message_id, "subject": "", "from": "", "date": "", "snippet": ""}
+
+
+def _gmail_preview(message_id: str, message: Dict[str, Any]) -> Dict[str, Any]:
+    headers = {
+        str(header.get("name", "")).casefold(): header.get("value", "")
+        for header in (message.get("payload") or {}).get("headers") or []
+    }
+    return {
+        "id": message_id,
+        "subject": headers.get("subject", ""),
+        "from": headers.get("from", ""),
+        "date": headers.get("date", ""),
+        "snippet": clean_snippet(message.get("snippet", "")),
+    }
+
+
+def _gmail_metadata(
+    service, ids: Sequence[str], logger: logging.Logger
+) -> List[Dict[str, Any]]:
+    """Fetch metadata for every message id, batching when the client allows it."""
+    if not ids:
+        return []
+    previews = {message_id: _empty_gmail_preview(message_id) for message_id in ids}
+    messages = service.users().messages()
+    batch_factory = getattr(service, "new_batch_http_request", None)
+
+    def fetch_one(message_id: str) -> None:
+        try:
+            message = (
+                messages.get(
+                    userId="me",
+                    id=message_id,
+                    format="metadata",
+                    metadataHeaders=GMAIL_METADATA_HEADERS,
+                ).execute()
+            )
+        except HttpError:
+            return
+        previews[message_id] = _gmail_preview(message_id, message or {})
+
+    if not callable(batch_factory):
+        for message_id in ids:
+            fetch_one(message_id)
+        return [previews[message_id] for message_id in ids]
+
+    def callback(request_id, response, exception) -> None:
+        if exception is not None or not response:
+            if exception is not None:
+                logger.debug("Gmail metadata for %s failed: %s", request_id, exception)
+            return
+        message_id = str(request_id)
+        if message_id in previews:
+            previews[message_id] = _gmail_preview(message_id, response)
+
+    for start in range(0, len(ids), GMAIL_METADATA_BATCH):
+        chunk = ids[start : start + GMAIL_METADATA_BATCH]
+        try:
+            batch = batch_factory()
+            for message_id in chunk:
+                batch.add(
+                    messages.get(
+                        userId="me",
+                        id=message_id,
+                        format="metadata",
+                        metadataHeaders=GMAIL_METADATA_HEADERS,
+                    ),
+                    callback=callback,
+                    request_id=message_id,
+                )
+            batch.execute()
+        except Exception:  # noqa: BLE001 - fall back to single lookups for this chunk
+            logger.warning("Gmail metadata batch failed; retrying one by one", exc_info=True)
+            for message_id in chunk:
+                fetch_one(message_id)
+    return [previews[message_id] for message_id in ids]

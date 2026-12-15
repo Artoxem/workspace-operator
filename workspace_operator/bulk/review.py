@@ -2,8 +2,9 @@
 
 The page needs to show what a plan will touch. Drive moves get a richer review
 from :mod:`workspace_operator.bulk.move`; the other actions use this module.
-Gmail plans keep subjects only for a small sample, so their review says how many
-messages in total the plan covers.
+Gmail plans store sender, subject and snippet for every planned message, so the
+whole batch reads as real messages. Plans saved by older versions only carry a
+short sample; the review still lists those messages by id and marks the preview.
 """
 
 from __future__ import annotations
@@ -65,9 +66,8 @@ def _describe_selector(plan: Plan) -> str:
 
 
 def _gmail_review(plan: Plan) -> Dict[str, Any]:
-    # Subjects and senders come from a short sample: fetching metadata for every
-    # message would make a large plan slow. The review still lists every planned
-    # message id, so "show all" and the CSV cover the whole batch, not the sample.
+    # New plans carry a preview entry for every message; older snapshots may
+    # only have the leading sample, so missing entries fall back to the id.
     sample = getattr(plan, "sample", None) or []
     previews = {str(entry.get("id") or ""): entry for entry in sample}
     items: List[Dict[str, Any]] = []
@@ -92,6 +92,7 @@ def _gmail_review(plan: Plan) -> Dict[str, Any]:
                 "snippet": (entry.get("snippet") or "")[:140],
                 "sources": [{"id": "gmail", "name": entry.get("from") or "unknown sender"}],
                 "mime_type": "message/rfc822",
+                "date": entry.get("date") or "",
             }
         )
     previewed = 0

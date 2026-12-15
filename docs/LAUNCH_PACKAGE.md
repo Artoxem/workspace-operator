@@ -1,7 +1,7 @@
 # Launch package
 
 Copy-paste material for directories and launch posts. Everything here is written
-for the current release, 2.11.0. Update the version in install lines before
+for the current release, 2.12.0. Update the version in install lines before
 posting a newer release.
 
 ## One-liners
@@ -32,7 +32,7 @@ posting a newer release.
 
 - GitHub: https://github.com/Artoxem/workspace-operator
 - PyPI: https://pypi.org/project/workspace-operator-mcp/
-- Release: https://github.com/Artoxem/workspace-operator/releases/tag/v2.11.0
+- Release: https://github.com/Artoxem/workspace-operator/releases/tag/v2.12.0
 - Registry: https://registry.modelcontextprotocol.io/v0/servers?search=workspace-operator
 - Security / deployment: https://github.com/Artoxem/workspace-operator/blob/master/docs/SECURITY.md
 
@@ -148,7 +148,7 @@ Body:
 > audit log, and 38 tools across Drive, Docs, Sheets, Gmail, Calendar,
 > Tasks, Forms, Apps Script and Postmaster.
 >
-> MIT, Python, 760 tests. Source: https://github.com/Artoxem/workspace-operator
+> MIT, Python, 768 tests. Source: https://github.com/Artoxem/workspace-operator
 
 Post Tuesday–Thursday, 08:00–10:00 US Eastern. Reply to every comment for the
 first three hours.
@@ -188,7 +188,7 @@ Title:
 > Local Google Workspace MCP server: 38 tools, bulk file operations with undo
 
 Angle: local OAuth, no hosted middleman, Docker on loopback, read-only profile,
-what runs where. Link the same repository, mention 760 tests and MIT.
+what runs where. Link the same repository, mention 768 tests and MIT.
 
 ### X / LinkedIn thread
 
@@ -217,7 +217,7 @@ Structure:
 2. Почему 10 000 отдельных tool calls — плохо: время, токены, отсутствие отката.
 3. Решение: план → подтверждение → фоновая задача → откат.
 4. Архитектура: локальный OAuth, stdio/Docker, профили, аудит, лимиты.
-5. Цифры: 100 файлов за ~9 секунд, 38 инструментов, 760 тестов.
+5. Цифры: 100 файлов за ~9 секунд, 38 инструментов, 768 тестов.
 6. Ограничения: один Google-аккаунт на инстанс, не multi-tenant.
 7. Ссылки на GitHub, PyPI и SECURITY.md.
 

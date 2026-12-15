@@ -82,7 +82,7 @@ def test_reviewed_drive_call_waits_for_browser(tmp_path, operation, decision):
               "items": [{"id": "local-id", "name": "local.txt", "sources": [{"name": "source", "id": "local.txt"}],
                          "size_bytes": 4, "mime_type": "text/plain"}]}
     name, args, check = (
-        ("bulk_run", {"plan_id": snapshot.id}, ("Archive", "Incoming", "and 15 more")) if operation == "move"
+        ("bulk_run", {"plan_id": snapshot.id}, ("Archive", "Incoming", "&lt;Report&gt; 24")) if operation == "move"
         else ("drive_write", {"action": "upload", "local_path": "local.txt"}, ("Archive", "local.txt", "4 B"))
     )
     with (make_client(config, queue) as client, ThreadPoolExecutor() as pool,

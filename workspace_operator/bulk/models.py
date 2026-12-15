@@ -53,8 +53,9 @@ class Plan:
     expires_at: str
     items: List[Dict[str, Any]] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
-    # Subjects, senders and snippets for Gmail plans: the approval page needs
-    # something human to show, and the ids alone are not enough.
+    # Gmail message previews (subject, sender, date, snippet). New plans hold
+    # one for every message so the approval page can name the whole batch;
+    # older plans may carry only the leading sample.
     sample: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:

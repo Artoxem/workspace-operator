@@ -3478,7 +3478,8 @@
      },
      "sample": {
       "type": "integer",
-      "default": 5
+      "default": 5,
+      "description": "How many preview entries the bulk_plan response returns (1-20). The approval review still gets sender, subject and snippet metadata for every matched message."
      }
     },
     "required": [

@@ -1,8 +1,9 @@
 """Tool-facing facade: plan, run, status, cancel, results, list.
 
 Every public function returns a compact JSON string. The model never receives
-a 10,000-row list: plans carry a five-item sample, results are paged, and the
-full artifact lives on disk.
+a 10,000-row list: plan responses carry a small sample while the stored plan
+keeps the full review metadata, results are paged, and the full artifact lives
+on disk.
 """
 
 from __future__ import annotations
@@ -226,7 +227,6 @@ def plan_bulk(
                 selector,
                 max_items=cap,
                 logger=logger,
-                sample_size=sample_size,
             )
         else:
             drive_selector = dict(selector)
@@ -293,8 +293,15 @@ def plan_bulk(
         options["target_folder_id"] = destination["id"]
         options["move_destination"] = destination
 
-    if resolved.get("sample"):
-        sample_items = resolved["sample"][:sample_size]
+    previews = resolved.get("sample") or []
+    if domain == "gmail":
+        # The plan stores metadata for every message so the approval review can
+        # name each one; the agent-facing response still carries only a sample.
+        plan_sample = previews
+        sample_items = previews[:sample_size]
+    elif previews:
+        plan_sample = previews[:sample_size]
+        sample_items = plan_sample
     else:
         sample_items = [
             {
@@ -305,6 +312,7 @@ def plan_bulk(
             }
             for item in items[:sample_size]
         ]
+        plan_sample = sample_items
     created = _now()
     ttl = int(getattr(config, "bulk_plan_ttl", 900) or 900)
     plan = Plan(
@@ -317,7 +325,7 @@ def plan_bulk(
         expires_at=(created + timedelta(seconds=ttl)).isoformat(timespec="seconds"),
         items=items,
         warnings=warnings,
-        sample=sample_items,
+        sample=plan_sample,
     )
     if is_move:
         try:

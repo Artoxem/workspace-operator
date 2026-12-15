@@ -61,8 +61,8 @@ def display_from_challenge(challenge: Any) -> Dict[str, Any]:
     message = str(_field(params, "message", "") or "")
     title = str(prop.get("title") or "Google Workspace confirmation")
     return {
-        "title": title[:500],
-        "message": message[:8000],
+        "title": title,
+        "message": message,
         "options": options,
     }
 

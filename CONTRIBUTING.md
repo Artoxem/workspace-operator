@@ -35,7 +35,7 @@ python -m pip_audit
 ```
 
 - **pytest** — configured in `pyproject.toml` (`testpaths`, `addopts = "-q"`). The suite
-  currently has 760 tests, finishes in well under a minute and uses in-memory MCP clients
+  currently has 768 tests, finishes in well under a minute and uses in-memory MCP clients
   and mocked Google clients; on Windows two POSIX-permission tests are skipped.
 - **coverage** — CI adds `--cov --cov-report=term-missing:skip-covered`;
   `[tool.coverage.report] fail_under = 56` is a ratchet, only raise it.

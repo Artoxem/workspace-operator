@@ -20,7 +20,7 @@ Drive · Docs · Sheets · Gmail · Calendar · Tasks · Forms · Apps Script ·
 
 </div>
 
-**Install:** `pip install workspace-operator-mcp` · **Current version:** 2.11.0 · **First call in ~20 minutes** → [Quick start](#quick-start)
+**Install:** `pip install workspace-operator-mcp` · **Current version:** 2.12.0 · **First call in ~20 minutes** → [Quick start](#quick-start)
 
 Workspace Operator runs on your machine, talks to Google over your own OAuth client, and gives an AI agent the operations that turn "read my inbox" into "do the work and let me undo it": staged Apps Script updates, file transfer, sheet formatting, threaded replies and attachments. Nothing here is tied to a specific account, spreadsheet or document: every tool takes identifiers and ranges, and all examples use synthetic data.
 
@@ -254,7 +254,7 @@ With `google_backend: mcp` a few operations have no matching Google MCP tool and
 
 ## Project status
 
-Current release: **2.11.0** (December 2026) — the three-profile model (`read-only`/`external`/`internal`) and Google MCP as the default backend. Release notes: [GitHub Releases](https://github.com/Artoxem/workspace-operator/releases); the compact history is in [docs/VERSIONS.md](docs/VERSIONS.md). Planned work is tracked in the [issue tracker](https://github.com/Artoxem/workspace-operator/issues); breaking changes go through a migration note.
+Current release: **2.12.0** (December 2026) — complete metadata and lists in every approval window, plus the 2.11.x reliability and safety fixes. Release notes: [GitHub Releases](https://github.com/Artoxem/workspace-operator/releases); the compact history is in [docs/VERSIONS.md](docs/VERSIONS.md). Planned work is tracked in the [issue tracker](https://github.com/Artoxem/workspace-operator/issues); breaking changes go through a migration note.
 
 ## Contributing and testing
 

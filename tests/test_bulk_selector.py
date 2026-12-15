@@ -17,8 +17,8 @@ LOGGER = logging.getLogger("test.bulk.selector")
 
 
 class Req:
-    def __init__(self, value=None, error=None):
-        self.value, self.error = value, error
+    def __init__(self, value=None, error=None, message_id=None):
+        self.value, self.error, self.message_id = value, error, message_id
 
     def execute(self):
         if self.error:
@@ -162,9 +162,32 @@ class ResolveDriveTests(unittest.TestCase):
         self.assertEqual(selector._item_from({"id": "a"})["size"], 0)
 
 
+class FakeBatch:
+    def __init__(self, gmail):
+        self.gmail = gmail
+        self.added = []
+
+    def add(self, request, callback=None, request_id=None):
+        self.added.append((request, callback, request_id))
+
+    def execute(self):
+        self.gmail.batch_calls.append([rid for _, _, rid in self.added])
+        if self.gmail.fail_batch:
+            raise RuntimeError("batch endpoint unavailable")
+        for request, callback, request_id in self.added:
+            try:
+                response, exception = request.execute(), None
+            except Exception as exc:  # noqa: BLE001 - mirrors the client callback
+                response, exception = None, exc
+            if callback is not None:
+                callback(request_id, response, exception)
+
+
 class FakeGmail:
-    def __init__(self, pages, labels=None, fail_meta=False):
+    def __init__(self, pages, labels=None, fail_meta=False, fail_batch=False):
         self.pages, self.labels, self.fail_meta = pages, labels or [], fail_meta
+        self.fail_batch = fail_batch
+        self.batch_calls = []
 
     def users(self):
         return self
@@ -174,6 +197,13 @@ class FakeGmail:
 
     def labels_api(self):
         return self
+
+    def new_batch_http_request(self, callback=None):
+        return FakeBatch(self)
+
+
+class FakeGmailWithoutBatch(FakeGmail):
+    new_batch_http_request = None
 
 
 class _Messages:
@@ -185,9 +215,21 @@ class _Messages:
         return Req(self.g.pages[index] if index < len(self.g.pages) else {})
 
     def get(self, **kwargs):
+        message_id = kwargs.get("id", "")
         if self.g.fail_meta:
-            return Req(error=http_error(500))
-        return Req({"payload": {"headers": [{"name": "Subject", "value": "Hi"}]}})
+            return Req(error=http_error(500), message_id=message_id)
+        return Req(
+            {
+                "id": message_id,
+                "snippet": f" Preview {message_id} ",
+                "payload": {"headers": [
+                    {"name": "Subject", "value": f"Hi {message_id}"},
+                    {"name": "From", "value": f"sender-{message_id}@example.test"},
+                    {"name": "Date", "value": "Mon, 01 Jan 2026 00:00:00 +0000"},
+                ]},
+            },
+            message_id=message_id,
+        )
 
 
 class ResolveGmailTests(unittest.TestCase):
@@ -202,7 +244,8 @@ class ResolveGmailTests(unittest.TestCase):
                            {"messages": [{"id": "m3"}]}])
         result = self._resolve(gmail, {"query": "from:x"})
         self.assertEqual([i["id"] for i in result["items"]], ["m1", "m2", "m3"])
-        self.assertEqual(result["sample"][0]["subject"], "Hi")
+        self.assertEqual(result["sample"][0]["subject"], "Hi m1")
+        self.assertEqual(result["sample"][-1]["from"], "sender-m3@example.test")
 
     def test_truncation(self):
         gmail = FakeGmail([{"messages": [{"id": f"m{i}"} for i in range(8)]}])
@@ -214,10 +257,32 @@ class ResolveGmailTests(unittest.TestCase):
         result = self._resolve(FakeGmail([]), {"ids": ["a", "b", "a"], "exclude_ids": ["b"]})
         self.assertEqual([i["id"] for i in result["items"]], ["a"])
 
-    def test_sample_size_controls_metadata_previews(self):
+    def test_every_matched_message_gets_metadata(self):
         gmail = FakeGmail([{"messages": [{"id": f"m{i}"} for i in range(25)]}])
-        self.assertEqual(len(self._resolve(gmail, {}, sample_size=7)["sample"]), 7)
-        self.assertEqual(len(self._resolve(gmail, {}, max_items=25, sample_size=50)["sample"]), 20)
+        result = self._resolve(gmail, {}, max_items=25)
+        self.assertEqual(len(result["sample"]), 25)
+        self.assertEqual(
+            [entry["id"] for entry in result["sample"]],
+            [f"m{i}" for i in range(25)],
+        )
+        self.assertEqual(result["sample"][24]["subject"], "Hi m24")
+
+    def test_metadata_uses_batches_and_preserves_order(self):
+        gmail = FakeGmail([{"messages": [{"id": f"m{i}"} for i in range(120)]}])
+        result = self._resolve(gmail, {}, max_items=120)
+        self.assertEqual([len(chunk) for chunk in gmail.batch_calls], [50, 50, 20])
+        self.assertEqual(len(result["sample"]), 120)
+        self.assertEqual(result["sample"][0]["subject"], "Hi m0")
+        self.assertEqual(result["sample"][119]["subject"], "Hi m119")
+
+    def test_metadata_falls_back_when_batch_or_client_is_unavailable(self):
+        pages = [{"messages": [{"id": f"m{i}"} for i in range(3)]}]
+        sequential = self._resolve(FakeGmailWithoutBatch(pages), {})
+        self.assertEqual([entry["subject"] for entry in sequential["sample"]],
+                         ["Hi m0", "Hi m1", "Hi m2"])
+        retried = self._resolve(FakeGmail(pages, fail_batch=True), {})
+        self.assertEqual([entry["subject"] for entry in retried["sample"]],
+                         ["Hi m0", "Hi m1", "Hi m2"])
 
     def test_sample_survives_metadata_errors(self):
         gmail = FakeGmail([{"messages": [{"id": "m1"}]}], fail_meta=True)

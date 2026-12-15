@@ -71,6 +71,25 @@ def test_folder_review_lists_its_children():
     assert "children_at_least" not in item
 
 
+def test_folder_review_lists_children_across_pages():
+    files = drive_files(
+        {"id": "D1", "name": "demo", "mimeType": review.FOLDER_MIME, "parents": ["ROOT"], "trashed": False},
+        parent_names={"ROOT": "My Drive"},
+    )
+    files.list.side_effect = [
+        mock.MagicMock(execute=mock.MagicMock(return_value={
+            "files": [{"name": "a.pdf"}, {"name": "b.pdf"}], "nextPageToken": "p2",
+        })),
+        mock.MagicMock(execute=mock.MagicMock(return_value={
+            "files": [{"name": "c.pdf"}],
+        })),
+    ]
+    with patch_api(files=files):
+        item = review.drive_trash_review(make_config(), "D1")["items"][0]
+    assert item["children"] == 3
+    assert item["children_sample"] == ["a.pdf", "b.pdf", "c.pdf"]
+
+
 def test_trashed_target_is_refused_before_approval():
     files = drive_files({"id": "F1", "name": "x", "mimeType": "text/plain", "trashed": True})
     with patch_api(files=files), pytest.raises(ValueError):
@@ -81,9 +100,11 @@ def test_gmail_review_shows_subject_and_sender():
     message = {
         "id": "M1",
         "internalDate": "1700000000000",
+        "snippet": "Your invoice&#39;s total is ready",
         "payload": {"headers": [
             {"name": "Subject", "value": "Invoice 42"},
             {"name": "From", "value": "Acme <billing@acme.test>"},
+            {"name": "Date", "value": "Mon, 01 Jan 2026 10:00:00 +0000"},
         ]},
     }
     with patch_api(gmail=message):
@@ -91,6 +112,9 @@ def test_gmail_review_shows_subject_and_sender():
     item = result["items"][0]
     assert item["name"] == "Invoice 42"
     assert item["sources"] == [{"id": "inbox", "name": "Acme <billing@acme.test>"}]
+    assert item["snippet"] == "Your invoice's total is ready"
+    assert item["date"] == "Mon, 01 Jan 2026 10:00:00 +0000"
+    assert result["destination"]["name"].startswith("Gmail Trash")
 
 
 def test_prepare_review_routes_only_deletion_tools():

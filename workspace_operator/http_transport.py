@@ -23,6 +23,7 @@ import json
 import logging
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlsplit
 
@@ -204,7 +205,6 @@ def _manager_for(server, options: HttpOptions) -> StreamableHTTPSessionManager:
 
 _REVIEW_PAGE_SIZE = 100
 _REVIEW_AUTO_EXPAND = 20
-_GROUP_PREVIEW = 10
 
 
 def _esc(value: Any) -> str:
@@ -234,6 +234,21 @@ def _item_size(item: Dict[str, Any]) -> Any:
     return item.get("size_bytes", item.get("size"))
 
 
+def _item_date(item: Dict[str, Any]) -> str:
+    date = item.get("date")
+    if date:
+        return str(date)
+    raw_ms = item.get("date_ms")
+    if raw_ms is None:
+        return ""
+    try:
+        return datetime.fromtimestamp(
+            int(str(raw_ms)) / 1000, tz=timezone.utc
+        ).strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
 def _sources_of(item: Dict[str, Any]) -> list:
     return list(item.get("sources") or [{"name": "(no parent)", "id": ""}])
 
@@ -258,8 +273,11 @@ def _review_rows(items: list, *, upload: bool, with_source: bool) -> str:
         if isinstance(item.get("children"), int):
             exact = item.get("children_at_least")
             inside = f"folder · {item['children']}{'+' if exact else ''} item(s) inside"
-            names = ", ".join(_esc(child) for child in (item.get("children_sample") or [])[:5])
+            names = ", ".join(_esc(child) for child in (item.get("children_sample") or []))
             detail = " · ".join(part for part in (inside, names, detail) if part)
+        date = _item_date(item)
+        if date:
+            detail = " · ".join(part for part in (detail, _esc(date)) if part)
         suffix = f" <span class='dim'>{detail}</span>" if detail else ""
         snippet = item.get("snippet")
         if snippet:
@@ -326,9 +344,9 @@ def _review_html(
     noun = "message(s)" if sampled else ("item(s)" if review.get("operation") == "trash" else "file(s)")
     plural = noun.replace("(s)", "s")
     note = f"<p class='dim'>{_esc(review['note'])}</p>" if review.get("note") else ""
-    # Gmail reviews list every message but carry subject/sender metadata only for
-    # the leading sample, so the compact page previews that many and the full page
-    # spells out the rest.
+    # Gmail reviews list every message. New plans carry metadata for all of them
+    # and the compact page shows the whole batch; older plans with only a sample
+    # preview that many and the full page spells out the rest by id.
     preview_count = len(items)
     if sampled:
         try:
@@ -389,11 +407,7 @@ def _review_html(
         for (source_name, _source_id), group in groups:
             group_bytes = sum(int(_item_size(item) or 0) for item in group)
             amount = _human_bytes(group_bytes) if group_bytes else ""
-            preview = group[:_GROUP_PREVIEW]
-            hidden = len(group) - len(preview)
-            rows = _review_rows(preview, upload=upload, with_source=False)
-            if hidden:
-                rows += f"<tr><td class='dim'>… and {hidden} more</td></tr>"
+            rows = _review_rows(group, upload=upload, with_source=False)
             blocks.append(
                 f"<details{' open' if auto_open else ''}><summary>{len(group)} file(s) from "
                 f"<bdi>{_esc(source_name)}</bdi> <span class='dim'>{amount}</span></summary>"
@@ -428,6 +442,7 @@ def _review_csv(review: Dict[str, Any]) -> bytes:
         [
             "operation", "fingerprint", "destination", "destination_id",
             "name", "id", "source_folders", "source_ids", "size_bytes", "type", "snippet",
+            "date",
         ]
     )
     for item in review["items"]:
@@ -445,6 +460,7 @@ def _review_csv(review: Dict[str, Any]) -> bytes:
                 _item_size(item) or "",
                 item.get("conversion_mime_type") or item.get("mime_type") or "",
                 item.get("snippet") or "",
+                _item_date(item),
             ]]
         )
     return buffer.getvalue().encode("utf-8-sig")

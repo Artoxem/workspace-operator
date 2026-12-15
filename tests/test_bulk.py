@@ -142,20 +142,34 @@ class GmailActionTests(unittest.TestCase):
             self.assertEqual(payload["matched"], 2)
             self.assertEqual(payload["sample"][0]["subject"], "smoke")
 
-    def test_plan_passes_the_requested_sample_size(self):
+    def test_plan_returns_sample_but_keeps_metadata_for_every_message(self):
+        previews = [
+            {"id": f"m{i}", "subject": f"Subject {i}", "from": f"s{i}@example.test",
+             "date": "", "snippet": ""}
+            for i in range(4)
+        ]
         fake = {
-            "items": [{"id": "m1", "name": "", "size": 0, "mimeType": "message/rfc822"}],
-            "sample": [{"id": "m1", "subject": "smoke", "from": "a@b.c", "date": "", "snippet": ""}],
+            "items": [
+                {"id": entry["id"], "name": "", "size": 0, "mimeType": "message/rfc822"}
+                for entry in previews
+            ],
+            "sample": previews,
             "truncated": False,
             "warnings": [],
         }
         with tempfile.TemporaryDirectory() as directory:
-            config = make_config(directory)
+            config = make_config(directory, bulk_max_items=10)
             with mock.patch.object(service, "get_creds", return_value=None), mock.patch.object(
                 service.selector_module, "resolve_gmail", return_value=fake
             ) as resolve:
-                service.plan_bulk(config, LOGGER, "gmail", "trash", sample=9)
-        self.assertEqual(resolve.call_args.kwargs["sample_size"], 9)
+                payload = json.loads(
+                    service.plan_bulk(config, LOGGER, "gmail", "trash", sample=2)
+                )
+                self.assertTrue(payload["ok"], payload)
+                self.assertEqual([entry["id"] for entry in payload["sample"]], ["m0", "m1"])
+                stored = store.load_plan(config, payload["plan_id"])
+        self.assertNotIn("sample_size", resolve.call_args.kwargs)
+        self.assertEqual([entry["id"] for entry in stored.sample], ["m0", "m1", "m2", "m3"])
 
     def test_gmail_action_cross_domain_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

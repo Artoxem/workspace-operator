@@ -198,12 +198,8 @@ def summarize(tool: str, action: Optional[str], arguments: Dict[str, Any]) -> st
             continue
         value = arguments[key]
         if isinstance(value, (list, tuple)):
-            value = ", ".join(str(item) for item in value[:3])
-            if len(arguments[key]) > 3:
-                value += f" … (+{len(arguments[key]) - 3})"
+            value = ", ".join(str(item) for item in value)
         text = str(value).replace("\n", " ")
-        if len(text) > 80:
-            text = text[:77] + "..."
         parts.append(f"{key}={text}")
     if not parts:
         parts = [f"{key}=…" for key in list(arguments)[:4] if key not in ("confirm", "approval_id")]
@@ -409,7 +405,12 @@ class ApprovalStore:
                 verb = {"move": "Move", "upload": "Upload", "trash": "Delete"}.get(
                     str(review.get("operation")), "Review"
                 )
-                noun = "item(s)" if review.get("operation") == "trash" else "file(s)"
+                if review.get("sampled"):
+                    noun = "message(s)"
+                elif review.get("operation") == "trash":
+                    noun = "item(s)"
+                else:
+                    noun = "file(s)"
                 record["summary"] = f"{verb} {review.get('total') or len(review['items'])} {noun}"
             self._write(record)
             return record

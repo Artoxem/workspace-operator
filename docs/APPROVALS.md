@@ -181,11 +181,12 @@ written to the server log.
   outside the MCP elicitation dialog. If the server stopped waiting, retry only
   after the operator decides. Changed data may require a fresh approval.
 - The page is a compact terminal-style card: a summary line, then one collapsible
-  group per source folder with a count and total size. Each group previews ten
-  names; **show all N files** opens the paginated full list (100 per page). File
-  IDs are not shown on the page — **download CSV** writes the complete manifest
-  (name, id, source folders, destination, size, type). The short fingerprint on
-  the page and in the CSV identify the exact review that will run.
+  group per source folder with a count and total size. Every file is listed in
+  its group (large groups start collapsed); **show all N files** opens the
+  paginated card view (100 per page). File IDs are not shown on the page —
+  **download CSV** writes the complete manifest (name, id, source folders,
+  destination, size, type, date). The short fingerprint on the page and in the
+  CSV identify the exact review that will run.
 - Shared drive access is opt-in with `MCP_BULK_ALLOW_SHARED_DRIVES=1`. Moves stay
   within My Drive or within a single shared drive and require the applicable
   permissions. Cross-drive and folder-tree moves are not supported. To reverse a
@@ -222,16 +223,26 @@ untrusted network without a TLS proxy: the secret travels in the URL.
 Deleting a Drive item or an email now shows what is about to go to Trash:
 
 - **Drive**: the item name, its type and size, and the folder it sits in. For a
-  folder it also lists how many items are inside and previews a few names, so
+  folder it also lists every item inside (all pages of the folder listing), so
   trashing a folder is not a blind action: everything inside goes with it.
-- **Gmail**: the subject, sender and opening words of the message for the first
-  five matches (raise `sample` in `bulk_plan` for up to 20). **show all N
-  messages** lists every message in the plan — beyond the preview, by message
-  id — and **download CSV** exports every id, so a 28-message deletion accounts
-  for all 28.
+- **Gmail**: the subject, sender and opening words of **every** message in the
+  plan — metadata is fetched for the whole batch in bulk, not just a preview.
+  **show all N messages** stays paginated for large batches and **download CSV**
+  exports every row, so a 62-message deletion accounts for all 62. The `sample`
+  option in `bulk_plan` only limits how many preview entries the agent-facing
+  response carries (default 5, up to 20); it does not shorten the review. Plans
+  saved by older versions had metadata only for the first sample, so those
+  pages still list the rest by message id until a fresh plan is built.
 - A file that is already in Trash, or cannot be read, is refused before an
   approval is created — the request fails closed instead of asking you to approve
   something it cannot describe.
+
+## Google confirmations
+
+Google Workspace MCP confirmation requests are shown on a separate browser page.
+The complete title and message Google returned are displayed verbatim (wrapped
+in a scrollable block) together with every supplied choice, so long details are
+never cut off before the decision.
 
 ## What is gated
 

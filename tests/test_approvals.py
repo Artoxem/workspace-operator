@@ -14,6 +14,7 @@ from workspace_operator.approvals import (
     approval_root,
     arguments_hash,
     challenge_text,
+    summarize,
 )
 from workspace_operator.config import Config
 
@@ -115,6 +116,19 @@ class ApprovalStoreTests(unittest.TestCase):
         self.assertNotIn("approvals link", text)
         self.assertNotIn("approvals approve", text)
         self.assertNotIn("approvals deny", text)
+
+    def test_summary_keeps_every_list_value(self):
+        values = [f"attachment-{index}.pdf" for index in range(6)]
+        summary = summarize(
+            "gmail_write",
+            "send_with_attachments",
+            {"attachments": values, "subject": "s" * 120},
+        )
+        self.assertNotIn("…", summary)
+        self.assertNotIn("...", summary)
+        for value in values:
+            self.assertIn(value, summary)
+        self.assertIn("subject=" + "s" * 120, summary)
 
 
 def bare_config() -> Config:

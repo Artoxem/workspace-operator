@@ -90,6 +90,39 @@ def test_display_uses_google_labels_and_rejects_tampering():
     assert display["message"] == "<b>note</b>"
 
 
+def test_display_keeps_the_complete_google_message_and_title():
+    long_message = "x" * 9000
+    long_title = "t" * 600
+    result = types.InputRequiredResult.model_validate(
+        {
+            "resultType": "input_required",
+            "inputRequests": {
+                "approval_choice": {
+                    "method": "elicitation/create",
+                    "params": {
+                        "mode": "form",
+                        "message": long_message,
+                        "requestedSchema": {
+                            "type": "object",
+                            "properties": {
+                                "approval_choice": {
+                                    "type": "string",
+                                    "title": long_title,
+                                    "enum": ["ALLOW_ONCE"],
+                                }
+                            },
+                        },
+                    },
+                }
+            },
+            "requestState": "s",
+        }
+    )
+    display = display_from_challenge(result)
+    assert display["message"] == long_message
+    assert display["title"] == long_title
+
+
 def test_google_choice_is_one_time_and_bound_to_arguments(tmp_path):
     cfg = config(tmp_path)
     store = ApprovalStore(cfg)
