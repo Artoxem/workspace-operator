@@ -19,6 +19,12 @@ def _schtasks() -> str:
     return shutil.which("schtasks") or "schtasks"
 
 
+def _default_user_id() -> str:
+    user = os.environ.get("USERNAME") or ""
+    domain = os.environ.get("USERDOMAIN") or ""
+    return f"{domain}\\{user}" if domain and user else user
+
+
 def build_watch_arguments(url: str, config_path: Optional[str] = None, log_file: Optional[str] = None,
                           wait_for_server: int = 300) -> str:
     args = ["-m", "workspace_operator"]
@@ -43,7 +49,7 @@ def build_windows_task_xml(
     """Return a Task Scheduler XML document for the watcher (pure, testable)."""
     arguments = build_watch_arguments(url, config_path, log_file, wait_for_server)
     working = working_directory or str(Path(python_exe).parent)
-    user = user_id or os.environ.get("USERNAME") or ""
+    user = user_id or _default_user_id()
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.3" xmlns="{WINDOWS_NS}">
   <RegistrationInfo>

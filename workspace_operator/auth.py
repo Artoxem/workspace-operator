@@ -38,8 +38,17 @@ def get_creds(config: Config) -> Credentials:
         if creds and creds.expired and creds.refresh_token:
             try:
                 creds.refresh(Request())
-            except Exception:
-                creds = None
+            except Exception as exc:
+                raise RuntimeError(
+                    "OAuth token refresh failed. Re-authorize on a machine with a "
+                    "browser (delete the cached token file and run the server once "
+                    "interactively), then copy token.json back if needed."
+                ) from exc
+        elif creds and creds.expired:
+            raise RuntimeError(
+                "OAuth token is expired and has no refresh token. Re-authorize on "
+                "a machine with a browser and copy token.json to this deployment."
+            )
 
         if not creds:
             if not os.path.exists(config.client_secrets_file):

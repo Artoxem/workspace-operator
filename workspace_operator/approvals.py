@@ -179,6 +179,8 @@ def summarize(tool: str, action: Optional[str], arguments: Dict[str, Any]) -> st
         "replace",
         "match_case",
         "attachments",
+        "parameters",
+        "dev_mode",
         "email_address",
         "domain",
         "role",
@@ -189,9 +191,6 @@ def summarize(tool: str, action: Optional[str], arguments: Dict[str, Any]) -> st
         "name",
         "to",
         "subject",
-        "domain",
-        "script_id",
-        "function_name",
     )
     parts = []
     for key in keys:

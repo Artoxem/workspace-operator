@@ -102,7 +102,7 @@ def _apply_item(
     logger: logging.Logger,
     domain: str = "drive",
 ) -> Dict[str, Any]:
-    allow_shared = action == "move" and bool(getattr(config, "bulk_allow_shared_drives", False))
+    allow_shared = bool(getattr(config, "bulk_allow_shared_drives", False))
     service = _service(config, allow_shared=allow_shared)
     file_id = item["id"]
 
@@ -114,7 +114,7 @@ def _apply_item(
             return {"id": file_id, "name": item.get("name", ""), "status": "skipped"}
         _with_retry(
             lambda: service.files()
-            .update(fileId=file_id, body={"trashed": True}, fields="id")
+            .update(fileId=file_id, body={"trashed": True}, fields="id", supportsAllDrives=allow_shared)
             .execute(),
             logger,
         )
@@ -125,7 +125,7 @@ def _apply_item(
             return {"id": file_id, "name": item.get("name", ""), "status": "skipped"}
         _with_retry(
             lambda: service.files()
-            .update(fileId=file_id, body={"trashed": False}, fields="id")
+            .update(fileId=file_id, body={"trashed": False}, fields="id", supportsAllDrives=allow_shared)
             .execute(),
             logger,
         )
@@ -137,7 +137,7 @@ def _apply_item(
             return {"id": file_id, "name": item.get("name", ""), "status": "skipped"}
         _with_retry(
             lambda: service.files()
-            .update(fileId=file_id, body={"name": new_name}, fields="id,name")
+            .update(fileId=file_id, body={"name": new_name}, fields="id,name", supportsAllDrives=allow_shared)
             .execute(),
             logger,
         )
@@ -190,6 +190,7 @@ def _apply_item(
                 body=body,
                 sendNotificationEmail=bool(options.get("send_notification")),
                 fields="id",
+                supportsAllDrives=allow_shared,
             )
             .execute(),
             logger,
@@ -199,7 +200,7 @@ def _apply_item(
     if action == "revoke_public":
         permissions = (
             service.permissions()
-            .list(fileId=file_id, fields="permissions(id,type)")
+            .list(fileId=file_id, fields="permissions(id,type)", supportsAllDrives=allow_shared)
             .execute()
             .get("permissions", [])
         )
@@ -209,7 +210,7 @@ def _apply_item(
         for entry in public:
             _with_retry(
                 lambda permission_id=entry["id"]: service.permissions()  # type: ignore[misc]
-                .delete(fileId=file_id, permissionId=permission_id)
+                .delete(fileId=file_id, permissionId=permission_id, supportsAllDrives=allow_shared)
                 .execute(),
                 logger,
             )
