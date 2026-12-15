@@ -3,12 +3,16 @@
 The server includes safeguards to reduce accidental destructive actions.
 
 ## Confirmations and human approval
-- Destructive calls first return `APPROVAL_REQUIRED`; a human decides the request in the CLI or on the browser page (`workspace-operator approvals …`), and the agent retries with the one-time `approval_id`.
-- The agent is never told how to approve: its tool result carries no commands and no link. The browser link holds a per-approval secret and is written to the server log for the operator. See [APPROVALS.md](APPROVALS.md).
+- Destructive calls and flagged high-impact actions first return `APPROVAL_REQUIRED`; a human decides the request in the client's elicitation dialog, the CLI or the browser page (`workspace-operator approvals …`), and the agent retries with the one-time `approval_id`.
+- The agent is never told how to approve: its tool result carries no commands and no link. Secrets are never written to server logs; the operator runs `workspace-operator approvals open <id>` or `link <id>` locally. See [APPROVALS.md](APPROVALS.md).
 - Approval is bound to a hash of the tool/action/arguments, expires after `approval_ttl` and is single-use.
-- `drive_permissions`, `docs_edit`, `sheets_delete`,
-  `gmail_delete`, `calendar_delete`, `script_run`, `bulk_run` and `bulk_undo`
-  require `confirm=true`.
+- Human approval applies to `drive_permissions`, `sheets_delete`,
+  `calendar_delete`, `script_run`, `bulk_run` and the flagged actions
+  `drive_write.upload`, `gmail_write.send_with_attachments`,
+  `sheets_write.clear`, and `script_write` execute/restore/deploy actions.
+  Ordinary writes such as `docs_edit`, draft deletion, normal sends and
+  `bulk_undo` run without a human gate (`confirm=true` may still be required
+  by the preview protocol and can be supplied by the agent).
 - The router enforces this before the handler runs; handlers keep their own
   checks as a second layer.
 
@@ -55,12 +59,15 @@ Every key has an environment override:
 | `MCP_TOOL_PROFILE` | `tool_profile` | `read-only` / `external` / `internal` |
 | `MCP_APPROVAL_DIR` | `approval_dir` | human approval queue; default `~/.google/approvals` (read-write in Docker) |
 | `MCP_APPROVAL_TTL` | `approval_ttl` | approval lifetime in seconds |
-| `MCP_APPROVAL_BROWSER_WAIT` | `approval_browser_wait` | seconds a destructive call waits for a browser decision (`0` disables, capped at 45) |
+| `MCP_APPROVAL_BROWSER_WAIT` | `approval_browser_wait` | seconds a gated call waits for a browser decision (`0` disables, capped at 45) |
 | `MCP_APPROVAL_URL` | `approval_url` | base URL for the browser approval page |
-| `MCP_APPROVAL_HELPER_HEARTBEAT` | `approval_helper_heartbeat` | wait for a click only while `approvals watch` refreshes its heartbeat; otherwise return `approval_id` at once and log the link |
+| `MCP_APPROVAL_HELPER_HEARTBEAT` | `approval_helper_heartbeat` | wait for a click only while `approvals watch` refreshes its signed heartbeat; otherwise return `approval_id` at once and log how to open the page (never the secret link) |
+| `MCP_GOOGLE_BACKEND` | `google_backend` | `mcp` (default public path) or `rest` (internal legacy only) |
+| `MCP_GOOGLE_APPROVAL_WAIT` | `google_approval_wait` | seconds to wait for the browser on Google confirmations (0-120) |
 | `MCP_OPERATION_DIR` | `operation_dir` | staged Apps Script operations (default `data/operations`) |
 | `MCP_OPERATION_TTL` | `operation_ttl` | seconds a prepared operation stays executable (default 600) |
 | `MCP_UPLOAD_ROOTS` | `upload_roots` | comma-separated folders `drive_write(action="upload")` may read; empty = any folder except secrets |
+| `MCP_DOWNLOAD_ROOTS` | `download_roots` | comma-separated local folders exports/attachment saves may write to; default `~/Downloads` |
 | `MCP_SCOPE_ROUTING` | `scope_routing` | hide tools whose Google scope is missing |
 | `MCP_ALLOW_PUBLIC_SHARING` | `allow_public_sharing` | enable public links (off by default) |
 | `MCP_ALLOWED_TOOLS` | `allowed_tools` | comma-separated allow list |
@@ -68,6 +75,16 @@ Every key has an environment override:
 | `MCP_DRY_RUN` | `dry_run` | `1` turns writes into previews |
 | `MCP_AUDIT_LOG` | `audit_log` | JSONL audit trail |
 | `MCP_RETRY_ATTEMPTS` | `retry_attempts` | retries on 429/5xx |
+| `MCP_BULK_DIR` | `bulk.dir` | bulk plans/jobs/results directory |
+| `MCP_BULK_MAX_ITEMS` | `bulk.max_items` | default plan cap (300) |
+| `MCP_BULK_HARD_LIMIT` | `bulk.hard_limit` | absolute cap with `allow_large=true` (10000) |
+| `MCP_BULK_CONCURRENCY` | `bulk.concurrency` | parallel bulk workers (1-16) |
+| `MCP_BULK_PLAN_TTL` | `bulk.plan_ttl` | reviewed plan lifetime in seconds (1800) |
+| `MCP_BULK_PROTECTED_IDS` | `bulk.protected_ids` | comma-separated file/message IDs never touched |
+| `MCP_BULK_PROTECTED_PATTERNS` | `bulk.protected_patterns` | comma-separated filename glob patterns never touched |
+| `MCP_BULK_ALLOW_SHARED_DRIVES` | `bulk.allow_shared_drives` | opt in to shared-drive bulk access |
+| `MCP_BACKUP_RETENTION_DAYS` | `backup_retention_days` | backup retention in days |
+| `MCP_BULK_RETENTION_DAYS` | `bulk_retention_days` | bulk artifact retention in days |
 | `GOOGLE_CLIENT_SECRETS_FILE` | `client_secrets_file` | OAuth client JSON |
 | `GOOGLE_TOKEN_FILE` | `token_file` | cached token, rewritten on refresh |
 | `GOOGLE_BACKUP_DIR` | `backup_dir` | Apps Script backups |
@@ -286,16 +303,17 @@ For questions about specific scopes, see [Google's OAuth 2.0 Scopes documentatio
 - `script_run` runs arbitrary Apps Script code with the authority of the
   OAuth token. It is marked `destructiveHint` and is only in the `internal` profile;
   `external` and `read-only` hide it deliberately.
-- `drive_read(action="export")` writes to the local filesystem on the machine
-  running the server — `save_to` is honoured literally and the absolute path is
-  echoed back. Never overwrite without `overwrite=true`.
-- `drive_write(action="upload")` reads local files (100 MB cap). OAuth secrets are
-  always refused: the configured token, client-secrets and backup paths, `~/.google`,
-  `~/.ssh`, `~/.aws`, `~/.gnupg`, and files named `token.json`, `.env*`,
-  `oauth.keys.json` and similar. Set `upload_roots` (`MCP_UPLOAD_ROOTS`) to restrict
-  uploads to specific folders; in the Docker config it defaults to
-  `/home/app/data/upload`. Without `upload_roots` the process otherwise has the
-  file access of its user.
+- **Local file guard.** All local file reads and writes share one policy: OAuth
+  token/client-secret/config paths, approval/log/backup/bulk directories,
+  `~/.google`, `~/.ssh`, `~/.aws`, `~/.gnupg`, and names such as `token.json`,
+  `.env*`, `oauth.keys.json` are always refused. Reads (uploads and Gmail
+  attachments) can be restricted with `upload_roots` (`MCP_UPLOAD_ROOTS`); writes
+  (Drive exports and attachment saves) must stay inside `download_roots`
+  (`MCP_DOWNLOAD_ROOTS`, default `~/Downloads`). Protected paths cannot be
+  overwritten even when `overwrite=true`.
+- `drive_write(action="upload")` reads local files (20 MiB cap on the default
+  Google MCP backend, 100 MiB on legacy REST). `gmail_write` attachments use the
+  same read guard and `send_with_attachments` requires human approval.
 - Names that come from remote data (mail attachments, Drive titles) are reduced to a
   leaf file name before saving (`../`, drive letters, reserved Windows names and
   invalid characters are removed), so a malicious attachment cannot write outside

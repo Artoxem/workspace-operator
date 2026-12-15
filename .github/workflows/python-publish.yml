@@ -30,6 +30,16 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Verify tag matches package version
+        run: |
+          python - <<'PY'
+          import os, pathlib, re
+          tag = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          text = pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+          version = re.search(r'^version = "([^"]+)"', text, re.M).group(1)
+          assert tag == version, f"release tag {tag!r} does not match package version {version!r}"
+          PY
+
       - name: Make the README PyPI-friendly
         # PyPI does not resolve relative URLs: rewrite docs/... to absolute
         # GitHub links in the runner before the sdist/wheel capture README.md.

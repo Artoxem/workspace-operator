@@ -4,7 +4,7 @@
 
 **Local MCP server for Google Workspace — with approvals, previews and undo**
 
-Drive · Docs · Sheets · Gmail · Calendar · Tasks · Forms · Apps Script — **38 tools**
+Drive · Docs · Sheets · Gmail · Calendar · Tasks · Forms · Apps Script · Postmaster — **38 tools**
 (21 in the default `external` MCP profile) with staged writes and server-side tool profiles.
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
@@ -39,7 +39,7 @@ Workspace Operator runs on your machine, talks to Google over your own OAuth cli
 Official Google Workspace MCP servers are the right default for "ask my mail a question". Workspace Operator is for **changing the workspace and being able to roll it back**:
 
 - **Local by design** — the server and the OAuth token stay on your machine; nothing is proxied through a third-party endpoint.
-- **Human approval for destructive calls** — a one-time `approval_id` bound to the exact arguments: in the client's elicitation dialog when it supports one, otherwise in the CLI or on the browser page.
+- **Risk-based human approval** — a one-time `approval_id` bound to the exact arguments: destructive or high-impact calls ask in the client's elicitation dialog when it supports one, otherwise in the CLI or on the browser page. Ordinary edits, drafts and undo runs do not nag you.
 - **Bulk work is reviewed first** — `bulk_plan` → `bulk_run` → `bulk_undo` covers Drive moves, uploads, Drive deletions and Gmail trash; one approval covers the whole list.
 - **Server-side profiles** — `read-only` (8 tools), `external` (21, default) and `internal` (38), plus allow/deny lists, so an agent cannot even see what it may not call.
 - **The rest of Workspace** — Apps Script staging, sheet formatting, threaded Gmail replies, Docs tables, Calendar events, Tasks and Forms.
@@ -54,7 +54,7 @@ A dated comparison with Google's remote MCP server is in [docs/COMPARISON.md](do
 | 📦 Bulk operations | 7 | plan → confirm → run → undo for Drive and Gmail |
 | 📁 Drive | 3 | read, write, permissions (moves and deletes go through bulk) |
 | 📊 Sheets | 6 | values, format, structure, charts, delete (confirm) |
-| 📄 Docs | 3 | read, write, replace/format (confirm) |
+| 📄 Docs | 3 | read, write, replace/format (preview) |
 | 📧 Gmail | 4 | read, write, settings, recoverable trash through bulk |
 | 📅 Calendar | 3 | read, write, delete |
 | ✅ Tasks | 2 | read, write |
@@ -158,28 +158,29 @@ A profile is a server-side allow-list: tools outside it are neither listed nor c
 | `external` | 21 | default public MCP surface; REST-only tools/actions hidden; requires `google_backend: mcp` |
 | `internal` | 38 | full legacy surface: Forms, Postmaster, Script, bulk, REST actions |
 
-`external` is the default for a new installation with `google_backend: mcp`; `read-only` and `external` refuse to start on `rest`. `full` is accepted as a temporary alias for `internal`.
+`external` is the default for a new installation with `google_backend: mcp`; `read-only` and `external` refuse to start on `rest`. `full` is accepted as a temporary alias for `internal` in config/env; the CLI uses `--profile internal`.
 
 ```yaml
 tool_profile: "external"
 # Optional, applied on top. Deny wins over allow.
-allowed_tools: ["workspace_search", "sheets_read", "read_doc", "gmail_read"]
+allowed_tools: ["drive_search", "sheets_read", "read_doc", "gmail_read"]
 denied_tools: ["gmail_write", "drive_write"]
 ```
 
-Environment overrides: `MCP_TOOL_PROFILE`, `MCP_ALLOWED_TOOLS`, `MCP_DENIED_TOOLS`; `workspace-operator serve --profile internal` wins over both the file and the environment. Choosing a profile and the 2.10 → 2.11 change are described in [docs/PROFILES.md](docs/PROFILES.md) and [docs/MIGRATION_2.0.md](docs/MIGRATION_2.0.md).
+Environment overrides: `MCP_TOOL_PROFILE`, `MCP_ALLOWED_TOOLS`, `MCP_DENIED_TOOLS`; `workspace-operator serve --profile internal` wins over both the file and the environment. Choosing a profile and the 2.10 → 2.11 change are described in [docs/PROFILES.md](docs/PROFILES.md).
 
 ## Safety and approvals
 
 | Guard | What it does |
 |---|---|
-| Human approval | `drive_permissions`, `docs_edit`, `sheets_delete`, `gmail_delete`, `calendar_delete`, `script_run`, `bulk_run` and `bulk_undo` require `confirm=true` and a human approval of the exact call. The agent's result carries no link and no command, only a one-time `approval_id`. |
-| Reviewed bulk work | Every Drive move, upload, Drive deletion and Gmail trash is a `bulk_plan` list that you approve; `bulk_run` executes it as a background job and `bulk_undo` reverses what completed. |
+| Human approval | Destructive tools (`drive_permissions`, `sheets_delete`, `calendar_delete`, `script_run`, `bulk_run`) and flagged high-impact actions (`drive_write.upload`, `gmail_write.send_with_attachments`, `sheets_write.clear`, `script_write.execute/restore/create_deployment/update_deployment`) need a human approval bound to the exact call. Ordinary writes (`docs_edit`, draft deletion, `bulk_undo`) run directly; preview actions still honour `confirm=true` where documented. The agent result carries no secret, only a one-time `approval_id`. |
+| Reviewed bulk work | Every Drive move, Drive deletion and Gmail trash is a `bulk_plan` list; `bulk_run` executes it as a background job and `bulk_undo` reverses what completed. Public sharing stays blocked unless both `allow_public_sharing` and `allow_public` are set; bulk reviews show the share options and a public warning. |
 | No permanent delete | Drive tools only move files to Trash; `drive_empty_trash` and ownership transfer are not exposed. |
 | Staged Apps Script | `script_write.prepare` → `script_write.execute`, with a backup written before execution. |
-| Public sharing off | Public links stay blocked unless `allow_public_sharing` and `allow_public` are both set. |
+| Public sharing off | Public links stay blocked unless `allow_public_sharing` and `allow_public` are both set; bulk sharing enforces the same policy. |
+| Local file guard | All local reads/writes (upload, Gmail attachments, Drive export, attachment save, script restore) share one policy: secret/config/approval/log paths are always refused, reads may be limited by `upload_roots`, and writes stay inside `download_roots` (default `~/Downloads`). |
 
-Approval flow, the browser helper and the review page: [docs/APPROVALS.md](docs/APPROVALS.md). The queue is local — `workspace-operator approvals list`, `approve <id>`, `deny <id>`, `link <id>`, `open <id>` and `watch`. With `MCP_APPROVAL_BROWSER_WAIT=45` on the server and `approvals watch` outside the container, a destructive call waits for the browser click instead of returning an `approval_id` immediately.
+Approval flow, the browser helper and the review page: [docs/APPROVALS.md](docs/APPROVALS.md). The queue is local — `workspace-operator approvals list`, `approve <id>`, `deny <id>`, `link <id>`, `open <id>` and `watch`. With `MCP_APPROVAL_BROWSER_WAIT=45` on the server and `approvals watch` outside the container, a gated call waits for the browser click instead of returning an `approval_id` immediately. `workspace-operator approvals install-autostart` installs the watcher at Windows logon with retries and a log file; `--wait-for-server` and `--log-file` make a manual launch reliable too.
 
 Operational switches:
 
@@ -189,7 +190,7 @@ Operational switches:
 | Audit log | `MCP_AUDIT_LOG=~/.google/audit.jsonl` — one JSON line per call with the argument **names**, never values |
 | Retries | `MCP_RETRY_ATTEMPTS=3` for transient Google API errors (429/5xx), exponential backoff |
 | Scope routing | `MCP_SCOPE_ROUTING=1` (default) hides tools whose Google OAuth scope is missing |
-| Upload guard | `MCP_UPLOAD_ROOTS=/a,/b` restricts `drive_write(action="upload")`; OAuth secrets, `.env*`, keys and `~/.google`/`~/.ssh` are always refused |
+| Local file guard | `MCP_UPLOAD_ROOTS=/a,/b` restricts local reads (upload and Gmail attachments); `MCP_DOWNLOAD_ROOTS=/a,/b` widens the local write roots from the default `~/Downloads`. OAuth secrets, `.env*`, keys, config and `~/.google`/`~/.ssh` are always refused |
 | Data lifecycle | `workspace-operator data purge [--apply]` removes expired approvals, staged operations, bulk jobs and backups; it never touches Google data |
 
 > ⚠️ An agent can reach everything your OAuth token can. Use read-only scopes and the `read-only` profile for sensitive accounts — [docs/SECURITY.md](docs/SECURITY.md).
@@ -209,7 +210,7 @@ Operational switches:
 | `drive_permissions` | destructive | Remove access from a Drive file. |
 | `read_doc` | read | Read the contents of a Google Doc. |
 | `docs_write` | write | Create and extend Google Docs. |
-| `docs_edit` | destructive | Replace or format text in a Google Doc, with a preview. |
+| `docs_edit` | write | Replace or format text in a Google Doc, with a preview. |
 | `sheets_read` | read | Read sheet metadata, values and CSV exports. |
 | `sheets_write` | write | Create spreadsheets and write values. |
 | `sheets_format` | write | Format ranges, borders, conditional rules, validation and protection. |
@@ -219,7 +220,7 @@ Operational switches:
 | `gmail_read` | read | Read messages, threads, attachments, labels and filters. |
 | `gmail_write` | write | Send, reply and draft Gmail messages. |
 | `gmail_settings` | write | Manage Gmail labels and filters. |
-| `gmail_delete` | destructive | Delete a draft. Messages go through bulk. |
+| `gmail_delete` | write | Delete a draft. Messages go through bulk. |
 | `calendar_read` | read | Read events and calendars. |
 | `calendar_write` | write | Create, update, move, answer and colour events. |
 | `calendar_delete` | destructive | Delete an event. |
@@ -237,9 +238,9 @@ Operational switches:
 | `bulk_result` | read | Read one page of bulk job results. |
 | `bulk_list` | read | List recent bulk jobs. |
 | `bulk_cancel` | write | Request cancellation of a running bulk job. |
-| `bulk_undo` | destructive | Undo a completed bulk rename or trash job. |
+| `bulk_undo` | write | Undo a completed bulk rename or trash job (no approval; requires confirm=true). |
 
-With `google_backend: mcp` a few operations have no matching Google MCP tool and are intentionally unavailable in the public surface: restoring a file from Trash, deleting or revoking a Drive permission, and converting an upload to Google Docs/Sheets. Calendar event moves, Gmail draft deletion, Gmail attachment download, Forms, Apps Script, Postmaster and bulk are only in the explicit `internal` deployment. MCP uploads are base64 and capped at 20 MiB per file. Details: [docs/TOOLS_REFERENCE.md](docs/TOOLS_REFERENCE.md#google-mcp-backend-gaps).
+With `google_backend: mcp` a few operations have no matching Google MCP tool and are intentionally unavailable in the public surface: restoring a file from Trash, deleting or revoking a Drive permission, and converting an upload to Google Docs/Sheets. Calendar event moves, Gmail draft deletion, Gmail attachment download, Forms, Apps Script, Postmaster, bulk and the REST-only `workspace_search`/`digest` discovery tools are only in the explicit `internal` deployment. MCP uploads are base64 and capped at 20 MiB per file (100 MiB on the legacy REST path). Details: [docs/TOOLS_REFERENCE.md](docs/TOOLS_REFERENCE.md#google-mcp-backend-gaps).
 
 ## Limitations
 

@@ -34,17 +34,19 @@ approval_url: "http://127.0.0.1:8765"  # browser page base; the published port i
 # browser helper's heartbeat is fresh; 0 returns a pending approval id instead
 # of blocking the tool call. Env override: MCP_GOOGLE_APPROVAL_WAIT.
 google_approval_wait: 45
-# Trust `workspace-operator approvals watch`: a destructive call waits for a
-# decision only while the helper's heartbeat is fresh. Turn on together with
-# MCP_APPROVAL_BROWSER_WAIT when the helper runs on this desktop.
+# Trust `workspace-operator approvals watch`: a gated call waits for a
+# decision only while the helper's signed heartbeat is fresh. Turn on together
+# with approval_browser_wait: 45 when the helper runs on this desktop.
 approval_helper_heartbeat: false
+# Seconds a gated call waits while the browser helper is alive (0 disables, max 45).
+approval_browser_wait: 0
 scope_routing: true
 allow_public_sharing: false
 
 # Optional explicit allow/deny lists applied on top of the profile.
 # Deny always wins over allow. Use MCP tool names from docs/TOOLS_REFERENCE.md.
 # Env overrides: MCP_ALLOWED_TOOLS="a,b,c" / MCP_DENIED_TOOLS="x,y"
-# allowed_tools: ["workspace_search", "sheets_read", "gmail_read"]
+# allowed_tools: ["drive_search", "sheets_read", "gmail_read"]
 # denied_tools: ["gmail_write", "drive_write"]
 
 # OAuth scopes define what data the server can access
@@ -79,6 +81,10 @@ audit_log: ""
 # files (token, client secrets, .env, ~/.ssh ...), which are always refused.
 # Env override: MCP_UPLOAD_ROOTS="/path/a,/path/b"
 # upload_roots: ["C:\\Users\\your_user\\Documents"]
+# Local write folders for Drive exports and Gmail attachment saves; the default
+# is the user's Downloads folder. Protected paths are always refused.
+# Env override: MCP_DOWNLOAD_ROOTS="/path/a,/path/b"
+# download_roots: ["C:\\Users\\your_user\\Downloads"]
 
 # Retries for transient Google API errors (429/5xx), exponential backoff
 retry_attempts: 3

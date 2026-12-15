@@ -1,6 +1,6 @@
 ---
 name: google-workspace-automation
-description: Use the Workspace Operator MCP server for Drive, Docs, Sheets, Gmail, Calendar, Tasks, Forms and Apps Script work. Search before reading, read before writing, and use action-based tools and complete the human approval flow for destructive changes.
+description: Use the Workspace Operator MCP server for Drive, Docs, Sheets, Gmail, Calendar, Tasks, Forms and Apps Script work. Search before reading, read before writing, and use action-based tools and the complete human approval flow for risky changes.
 license: MIT
 metadata:
   server: workspace-operator
@@ -9,7 +9,7 @@ metadata:
 
 # Google Workspace automation
 
-Workspace Operator 2.0 exposes **38 consolidated tools**. Most tools take an
+Workspace Operator 2.11 exposes **38 consolidated tools**. Most tools take an
 `action`; call the action that matches the task and pass only its parameters.
 
 ```json
@@ -18,17 +18,18 @@ Workspace Operator 2.0 exposes **38 consolidated tools**. Most tools take an
 
 ## 1. Search before you dig
 
-Start with `workspace_search` for "find everything about X". Use `drive_search`
-for Drive query syntax, and `gmail_read` with `action="search"` for Gmail
-operators.
+Start with `drive_search` for Drive and `gmail_read` with `action="search"` for
+Gmail. The cross-service `workspace_search` and `digest` tools are available only
+in the `internal` profile (they are REST-only); in the default `external` profile
+use `drive_search`, `gmail_read`, `sheets_read` and `calendar_read` instead.
 
 | Need | Tool / action |
 |---|---|
-| Cross-service search | `workspace_search` |
 | Drive query syntax | `drive_search` |
 | Whole Gmail conversation | `gmail_read` → `thread` |
 | Calendar free time | not exposed; use `calendar_read` → `events` |
-| Inbox digest | `digest` |
+| Cross-service search (internal only) | `workspace_search` |
+| Inbox digest (internal only) | `digest` |
 
 ## 2. Read before you write
 
@@ -48,23 +49,37 @@ Never guess an ID, sheet name or range.
   `draft_mode=true`. Set `draft_mode=false` only when the user explicitly asks.
 - `sheets_write` → `find_replace` returns a preview without `confirm=true`;
   `gmail_settings` → `label_apply` defaults to `dry_run=true`.
-- These actions first return `APPROVAL_REQUIRED`:
-  `drive_permissions`, `docs_edit`, `sheets_delete`,
-  `gmail_delete` (draft), `calendar_delete`, `script_run`, `bulk_run`, `bulk_undo`.
+- Human approval is required for destructive tools: `drive_permissions`,
+  `sheets_delete`, `calendar_delete`, `script_run`, `bulk_run`. It is also
+  required for flagged high-impact actions: `drive_write` → `upload`,
+  `gmail_write` → `send_with_attachments`, `sheets_write` → `clear`,
+  `script_write` → `execute`, `restore`, `create_deployment`,
+  `update_deployment`.
   Deleting files or messages is **not** a direct tool: plan it with `bulk_plan`
   (`domain='drive', action='trash'` or `domain='gmail', action='trash'`) and run
   `bulk_run`; one review covers the whole list. This applies to **one item too** —
   pass `selector={'ids': ['<the id>']}` and treat it as a list of one. Moving files
   follows the same rule.
-  A human decides every one of them. You must not approve your own request: never
-  run `workspace-operator approvals`, and do not try to open the approval page.
+  A human decides every gated call. You must not release your own request: never
+  run the approval CLI and do not try to open the approval page yourself.
   When the client supports MCP elicitation the human gets an approve dialog in
   the client UI. Otherwise tell the user that an approval is pending and what it
   is for, wait until they confirm it was approved, then retry the exact call with
-  that `approval_id`. Do not fabricate an id. `confirm=true` alone is not enough.
+  that `approval_id`. Do not fabricate an id; `confirm=true` alone is not enough
+  for gated calls.
+- Ordinary reversible writes do not need human approval: `docs_edit`
+  (`replace`/`format` show a preview and apply with `confirm=true`),
+  `gmail_delete` (draft), normal `gmail_write` sends/drafts, `sheets_write`
+  create/update/append, formatting, calendar/task/form edits, and `bulk_undo`
+  (pass `confirm=true`).
 - Public sharing is disabled by default; `drive_write` → `share` needs both
-  `allow_public_sharing=true` in config and `allow_public=true`.
+  `allow_public_sharing=true` in config and `allow_public=true`. Bulk share
+  enforces the same policy and shows a public warning in the review.
 - There is no permanent Drive deletion; bulk trash only moves to Trash.
+- Local file paths are restricted: uploads and Gmail attachments may read only
+  from `upload_roots` when configured; exports and attachment saves write inside
+  `download_roots` (default `~/Downloads`). Secrets and config paths are always
+  refused.
 
 ## 4. Drive
 
@@ -78,18 +93,22 @@ Never guess an ID, sheet name or range.
 | Move files to Trash | `bulk_plan` (drive, trash) → `bulk_run` |
 | Remove or revoke access | `drive_permissions` → `remove`, `revoke_public` |
 
-`drive_download` and permanent deletion are not exposed in 2.0.
+`drive_download` and permanent deletion are not exposed. With
+`google_backend: mcp`, restoring from Trash and deleting/revoking permissions
+are unavailable (internal legacy REST only).
 
 ## 5. Docs, Sheets, Gmail, Calendar
 
 - Docs: `read_doc`; `docs_write` → `create`, `append`, `insert_image`;
-  `docs_edit` → `replace`, `format` (preview/confirm).
+  `docs_edit` → `replace`, `format` (preview, then `confirm=true`; no human approval).
 - Sheets: `sheets_read` → `meta`, `read`, `export_csv`; `sheets_write` → write
-  values; `sheets_format`, `sheets_structure`, `sheets_data` for layout;
-  `sheets_delete` for destructive row/column/sheet deletion.
+  values (`clear` requires human approval); `sheets_format`,
+  `sheets_structure`, `sheets_data` for layout; `sheets_delete` for destructive
+  row/column/sheet deletion.
 - Gmail: `gmail_read` for profile/list/read/thread/attachment/search/labels;
-  `gmail_write` for send/reply/drafts; archive and trash go through `bulk_plan`; `gmail_settings` for labels and
-  filters; `gmail_delete` for Trash.
+  `gmail_write` for send/reply/drafts (`send_with_attachments` needs human
+  approval); archive and trash go through `bulk_plan`; `gmail_settings` for
+  labels and filters; `gmail_delete` deletes a draft (not messages).
 - Calendar: `calendar_read`, `calendar_write` (meeting/update/move/respond/color),
   `calendar_delete`.
 
@@ -101,7 +120,9 @@ For more than a handful of items, never loop single-item tools:
 2. `bulk_run` — first returns `APPROVAL_REQUIRED`; the user approves locally,
    then retry with `approval_id`; runs in the background.
 3. `bulk_status`, `bulk_result` — follow progress and per-item results.
-4. `bulk_undo` — reverses rename and trash where possible. For a move, use `previous_parents` from `bulk_result` to build new reviewed move plans.
+4. `bulk_undo` — reverses rename and trash where possible (pass `confirm=true`);
+   no human approval is needed for undo. For a move, use `previous_parents` from
+   `bulk_result` to build new reviewed move plans.
 
 `bulk_plan` and `bulk_run` are the preferred path for Drive and Gmail batches.
 
@@ -110,17 +131,23 @@ For more than a handful of items, never loop single-item tools:
 1. `script_read` → `content`.
 2. `script_write` → `prepare` (returns `operation_id`).
 3. Show the staged change to the user.
-4. `script_write` → `execute` (backup first).
-5. On failure: `script_write` → `restore`, or `cancel` before execution.
+4. `script_write` → `execute` (backup first; human approval required).
+5. On failure: `script_write` → `restore`, or `cancel` before execution; restore
+   and deployment actions also require human approval.
 
-`script_run` executes arbitrary Apps Script code; use it only on explicit request.
+`script_run` executes arbitrary Apps Script code; use it only on explicit request
+and expect human approval.
 
 ## 8. Respect the profile and scope routing
 
-The default profile is `core` (20 tools). `full` adds formatting, destructive
-edits, Forms, Postmaster and Script. `read-only` is for untrusted agents.
-If a tool returns "disabled by the active tool profile" or is absent because a
-Google scope is missing, report that instead of trying to work around it.
+The default profile is `external` (21 tools): Drive, Docs, Sheets, Gmail,
+Calendar, Tasks and `compare_tables`, with REST-only actions hidden and
+`google_backend: mcp` required. `read-only` (8 tools) is for exploration and
+untrusted agents. `internal` (38 tools) adds Forms, Postmaster, Apps Script,
+bulk, `drive_permissions`, `gmail_delete`, and the REST-only `workspace_search`,
+`digest` and legacy actions. There are no `core`, `read-write` or `full`
+profiles. If a tool returns "disabled by the active tool profile" or is absent
+because a Google scope is missing, report that instead of trying to work around it.
 
 ## 9. Answer shape
 

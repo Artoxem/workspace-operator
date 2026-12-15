@@ -6,16 +6,19 @@ The package name is **`workspace-operator-mcp`** (checked free on PyPI on
 - `pyproject.toml` → `[project] version`
 - `workspace_operator/__init__.py` → `__version__`
 - `server.json` → `version` and `packages[0].version`
+- `skills/google-workspace/SKILL.md` → `metadata.version`
+- `docs/VERSIONS.md` → the current release row
 
 ## Before every release
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest                            # 486 tests, no network
+python -m pytest                            # 756 tests, no network
 python -m ruff check workspace_operator tests
 python -m mypy
 python -m workspace_operator tools --profile external
 python -m build                             # sdist + wheel into dist/
+python scripts/pypi_readme.py               # make README links absolute before building
 python -m twine check dist/*                # optional, needs twine
 ```
 
@@ -48,6 +51,7 @@ No repository secrets are needed.
 
 ```bash
 python -m pip install build twine
+python scripts/pypi_readme.py
 python -m build
 python -m twine check dist/*
 python -m twine upload dist/*        # username: __token__, password: the token
@@ -80,7 +84,7 @@ it: GitHub → your profile → **Packages** → `workspace-operator` → *Packa
 2. Switch the README quick start from «install from source» to
    `pip install workspace-operator-mcp` and keep the git clone as the
    development path.
-3. Add the PyPI badge to both READMEs.
+3. Add the PyPI badge to README.md.
 
 ## Rolling back
 
@@ -92,7 +96,7 @@ next patch version. Never reuse a version number.
 
 - [ ] versions match in `pyproject.toml`, `__init__.py` and `server.json`
 - [ ] CI green (pytest, ruff, mypy, bandit, pip-audit); the publish workflows run it first
-- [ ] 710 tests green locally; optional live read/write smoke on a synthetic doc
+- [ ] 756 tests green locally; optional live read/write smoke on a synthetic doc
 - [ ] `python -m build` produces both artifacts
 - [ ] tag pushed
 - [ ] pending publisher / token ready

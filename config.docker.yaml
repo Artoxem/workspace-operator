@@ -20,6 +20,7 @@ google_backend: "mcp"
 operation_dir: "/home/app/data/operations"
 operation_ttl: 600
 approval_ttl: 900
+approval_browser_wait: 45
 approval_url: "http://127.0.0.1:8765"
 # The browser helper runs on the host and refreshes a heartbeat file in the same
 # folder. While it is fresh a destructive call waits for the click; without it the
@@ -27,6 +28,7 @@ approval_url: "http://127.0.0.1:8765"
 approval_helper_heartbeat: true
 # Only this folder is readable by drive_upload inside the container.
 upload_roots: ["/home/app/data/upload"]
+download_roots: ["/home/app/data/downloads"]
 scope_routing: true
 allow_public_sharing: false
 

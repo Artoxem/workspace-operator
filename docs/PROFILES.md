@@ -34,7 +34,8 @@ tool is migrated, with its remaining legacy actions on REST).
 hidden because Google MCP exposes metadata only.
 
 `external` is the public MCP surface. It hides Forms, Apps Script, Postmaster,
-bulk, `drive_permissions`, `gmail_delete` and REST-only actions from
+bulk, `drive_permissions`, `gmail_delete`, the REST-only discovery tools
+`workspace_search`/`digest`, and REST-only actions from
 `gmail_read`, `drive_write` and `calendar_write`. It uses Google MCP only and
 is available at `/mcp/external` over HTTP.
 

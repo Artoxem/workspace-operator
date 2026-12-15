@@ -1,14 +1,15 @@
-# Human approval for destructive actions
+# Human approval for risky actions
 
-Workspace Operator keeps destructive tools available to the agent, but the
-server does not execute them until a human approves the exact call.
+Workspace Operator uses risk-based approvals: destructive tools and a small
+set of flagged high-impact actions wait for a human, while ordinary reversible
+writes, drafts, previews and undo runs do not nag the operator.
 
 This is a server-side gate, not a request in the prompt. The agent can still ask
 to delete something; it cannot approve its own request.
 
 ## Flow
 
-1. The agent calls a destructive tool, for example:
+1. The agent calls a gated tool, for example:
 
    ```json
    {"name": "calendar_delete", "arguments": {"event_id": "..."}}
@@ -34,7 +35,9 @@ client UI: **Approve this action?** Accepting runs it once; declining cancels it
 
 3. The operator decides outside the chat, in the CLI or on the browser page (see
    below). The tool result that reaches the agent carries no commands and no
-   link, so the agent cannot release the call by itself.
+   link, so the agent cannot release the call by itself. The server log now
+   names the request and tells the operator to use `approvals open <id>`;
+   secrets are not written to logs.
 
    ```bash
    workspace-operator approvals list
@@ -58,8 +61,9 @@ client UI: **Approve this action?** Accepting runs it once; declining cancels it
 
 A successful result is returned as a normal tool result. Pending, denied,
 expired, reused or mismatched approval is also returned as a normal result with
-instructions — the MCP session does not crash. The decision link is written to the
-server log (the operator's console), never into a tool result.
+instructions — the MCP session does not crash. The decision link is never written
+to a tool result or to the server log; the operator creates it locally with
+`workspace-operator approvals open <id>` or `approvals link <id>`.
 
 ## Binding and expiry
 
@@ -107,7 +111,8 @@ docker compose exec workspace-operator workspace-operator approvals list
 # approval_dir: "~/.google/approvals"  # optional; this is the default
 approval_ttl: 900               # seconds a request stays decidable
 approval_url: "http://127.0.0.1:8765"  # browser page base; the published port in Docker
-approval_helper_heartbeat: false  # true in the Docker config: trust `approvals watch`
+approval_helper_heartbeat: false  # true in the Docker config: trust the signed `approvals watch` heartbeat
+# approval_browser_wait: 45       # seconds a gated call waits for a click (Docker sets 45)
 ```
 
 Environment: `MCP_APPROVAL_DIR`, `MCP_APPROVAL_TTL`, `MCP_APPROVAL_URL`,
@@ -123,31 +128,42 @@ one-time approval.
 
 For HTTP, set `MCP_APPROVAL_BROWSER_WAIT=45` on the server (in `.env` for Docker
 Compose) and leave `approval_helper_heartbeat` on — the Docker config already does.
-On the operator's desktop, **outside the container**, run
-`workspace-operator approvals watch` and leave it running:
+On the operator's desktop, **outside the container**, install or run the helper:
+
+```bash
+workspace-operator approvals install-autostart   # Windows: per-user logon task + retries + log
+workspace-operator approvals watch --wait-for-server 300 --log-file ~/.google/approvals/watch.log
+```
+
+`install-autostart` reads the approved URL from config; pass `--url` when the
+published port differs. The helper:
 
 - it opens **every pending request it has not shown yet**, including requests that
   appeared while it was down or while the operator was away; the queue TTL bounds
   how far back that goes. `--no-catch-up` restores the old "only new" behaviour;
-- it refreshes a heartbeat file every couple of seconds. While the heartbeat is
+- it refreshes a signed heartbeat file every couple of seconds. While the heartbeat is
   fresh the server waits up to `MCP_APPROVAL_BROWSER_WAIT` seconds for a click.
   Without a fresh heartbeat the call returns at once with the `approval_id` and
-  the link goes to the server log, so a missing or crashed helper never blocks an
-  agent for the whole wait;
+  the log tells the operator to run `approvals open <id>`, so a missing or
+  crashed helper never blocks an agent for the whole wait;
 - it probes `{approval_url}/healthz` before watching and refuses to start with an
   actionable message when the page is not there. A Docker port that moved away
   from 8765 is the usual cause: pass `--url http://127.0.0.1:<published port>` or
-  set `MCP_APPROVAL_URL`. `--no-check` skips the probe;
+  set `MCP_APPROVAL_URL`. `--no-check` skips the probe; `--wait-for-server SECONDS`
+  retries the probe while Docker or the server is still starting;
 - it fingerprints its own Python sources and replaces itself with a fresh process
   when the code is updated. A long-running helper therefore does not keep old
   approval logic after a pull or rebuild; the opened-request state is preserved;
 - `--print` prints the links instead of opening a browser (headless hosts) and
-  `--once` processes the queue once, for a cron job.
+  `--once` processes the queue once; `--log-file PATH` keeps a status/error log
+  without ever writing approval secrets. With `--once` the helper only refreshes
+  the heartbeat during the run, so a cron interval above 10 seconds falls back to
+  the `approval_id` path between runs.
 
 It must have access to the same queue as the server. Approve resumes a waiting call
 and Deny stops it. If the wait has elapsed, tell the agent your decision after
-clicking. The automatic browser link is not sent to the MCP client and not written
-to the server log while a helper heartbeat is fresh.
+clicking. The automatic browser link is not sent to the MCP client and never
+written to the server log.
 
 ## Reviewing Drive moves and uploads
 
@@ -158,7 +174,8 @@ to the server log while a helper heartbeat is fresh.
 - **Upload**: use `drive_write` with `action=upload` and `local_path`. The review
   shows the local source, upload name, output type, size and destination (My Drive
   root unless a parent is specified). The server checks the approved bytes again
-  before sending them. The limit is 100 MiB per file.
+  before sending them. The Google MCP backend (the default) caps uploads at
+  20 MiB per file; the legacy REST backend allows 100 MiB.
 - Use the browser page or `workspace-operator approvals show <id>` to see the
   full review: the agent sees only a compact summary. Review these operations
   outside the MCP elicitation dialog. If the server stopped waiting, retry only
@@ -176,10 +193,12 @@ to the server log while a helper heartbeat is fresh.
 
 ## Browser page
 
-The browser page is optional and requires the HTTP transport. Each approval has
-a random **secret** stored only in the approval record, and only its hash is kept
-on disk. The agent never sees the secret: the tool result carries the
-`approval_id` and no link. The human obtains the link locally:
+The browser page is optional and requires the HTTP transport. A human link uses
+a random secret (only its hash is stored); the browser helper uses a stable
+HMAC-derived link so an open approval tab survives helper restarts. The helper
+link stays valid until the record expires or is consumed; issuing `approvals link`
+rotates the human secret. The agent never sees either secret: the tool result
+carries the `approval_id` and no link. The human obtains the link locally:
 
 ```bash
 workspace-operator approvals link apr_…
@@ -216,15 +235,23 @@ Deleting a Drive item or an email now shows what is about to go to Trash:
 
 ## What is gated
 
-`confirm=true` + human approval applies to:
+Human approval applies to destructive tools:
 
-`drive_permissions`, `docs_edit`, `sheets_delete`, `gmail_delete` (draft),
-`calendar_delete`, `script_run`, `bulk_run`, `bulk_undo`.
-`drive_write` → `upload` also requires human approval; `confirm=true` is not necessary.
+`drive_permissions`, `sheets_delete`, `calendar_delete`, `script_run`, `bulk_run`.
 
-Reads, ordinary writes, drafts and `dry_run` previews do not require approval.
-`bulk_plan` is always a dry run; the approval is requested when `bulk_run`
-executes the reviewed plan.
+It also applies to flagged high-impact actions:
+
+`drive_write` → `upload`; `gmail_write` → `send_with_attachments`;
+`sheets_write` → `clear`; `script_write` → `execute`, `restore`,
+`create_deployment`, `update_deployment`.
+
+Ordinary writes do not need human approval: `docs_edit` (preview then confirm),
+`gmail_delete` (draft), `gmail_write` normal sends/drafts, `sheets_write`
+create/update/append, formatting, calendar/task/form edits and `bulk_undo`
+(`confirm=true` is still required where documented and the agent may supply it).
+`bulk_plan` is always a dry run; approval is requested when `bulk_run` executes
+the reviewed plan. Public sharing is additionally blocked by
+`allow_public_sharing=false` in configuration.
 
 ## Threat model
 

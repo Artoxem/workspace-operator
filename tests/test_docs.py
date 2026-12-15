@@ -131,6 +131,11 @@ class DocumentationCoverageTests(unittest.TestCase):
             "MCP_ALLOW_PUBLIC_SHARING", "MCP_APPROVAL_DIR", "MCP_APPROVAL_TTL", "MCP_APPROVAL_URL", "GOOGLE_CLIENT_SECRETS_FILE",
             "GOOGLE_TOKEN_FILE", "GOOGLE_BACKUP_DIR", "GOOGLE_LOG_FILE",
             "GOOGLE_LOG_LEVEL",
+            "MCP_DOWNLOAD_ROOTS", "MCP_GOOGLE_BACKEND", "MCP_GOOGLE_APPROVAL_WAIT",
+            "MCP_BULK_DIR", "MCP_BULK_MAX_ITEMS", "MCP_BULK_HARD_LIMIT",
+            "MCP_BULK_CONCURRENCY", "MCP_BULK_PLAN_TTL", "MCP_BULK_PROTECTED_IDS",
+            "MCP_BULK_PROTECTED_PATTERNS", "MCP_BULK_ALLOW_SHARED_DRIVES",
+            "MCP_BACKUP_RETENTION_DAYS", "MCP_BULK_RETENTION_DAYS",
         ]
         for rel in ("docs/SECURITY.md",):
             text = read(rel)
@@ -305,8 +310,12 @@ class ConfigExampleTests(unittest.TestCase):
     def test_antigravity_example(self):
         data = json.loads(read("antigravity/mcp_config.example.json"))
         server = data["mcpServers"]["workspace-operator"]
-        self.assertTrue(server["args"][0].endswith("server.py"))
+        self.assertEqual(server["command"], "workspace-operator")
+        self.assertEqual(server["args"], ["serve"])
         self.assertIn("MCP_AUTH_TOKEN", server["env"])
+        self.assertIn(server["env"]["MCP_TOOL_PROFILE"], ("read-only", "external", "internal"))
+        eager = server.get("tools", {})
+        self.assertTrue(set(eager) <= {"drive_search", "sheets_read", "gmail_read"})
 
     def test_config_example_runtime_keys(self):
         data = yaml.safe_load(read("config.example.yaml"))

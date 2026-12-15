@@ -1,0 +1,10 @@
+# Copy to docker-compose.override.yml when Windows reserves port 8765.
+# Compose picks an override file up automatically. This example publishes
+# 18765 on the host and keeps the local image instead of GHCR latest.
+services:
+  workspace-operator:
+    image: workspace-operator:local
+    ports: !override
+      - "127.0.0.1:18765:8765"
+    environment:
+      MCP_APPROVAL_URL: http://127.0.0.1:18765

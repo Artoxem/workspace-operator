@@ -121,7 +121,7 @@ All three surfaces read the same file: `~/.gemini/config/mcp_config.json`
         "MCP_TOOL_PROFILE": "external"
       },
       "timeoutSeconds": 300,
-      "tools": { "workspace_search": { "eager": true } }
+      "tools": { "drive_search": { "eager": true }, "sheets_read": { "eager": true } }
     }
   }
 }
@@ -132,7 +132,7 @@ Notes:
 - `timeoutSeconds` default is 180 s; Apps Script operations need more.
 - Tools are lazy-loaded — mark two or three daily drivers as `"eager": true`.
 - Permissions default to **Ask**; policies look like
-  `mcp(workspace-operator/workspace_search)`.
+  `mcp(workspace-operator/drive_search)`.
 
 Ready-made file: [`antigravity/mcp_config.example.json`](../antigravity/mcp_config.example.json) ·
 walkthrough: [`antigravity/README.md`](../antigravity/README.md).
@@ -145,5 +145,5 @@ may be `mcpServers`, `servers` or `context_servers`; the fields are usually
 
 ## Smoke check
 
-After connecting, call `get_gmail_profile()`. A reply with your address means the
+After connecting, call `gmail_read(action="profile")`. A reply with your address means the
 command, config path, OAuth token and profile all work.

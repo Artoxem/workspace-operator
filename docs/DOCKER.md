@@ -103,11 +103,13 @@ same arguments as the CLI:
 ```bash
 docker run -i --rm \
   -v "$HOME/.google:/home/app/.google" \
+  -e MCP_AUTH_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
   --entrypoint python \
   ghcr.io/artoxem/workspace-operator:latest -m workspace_operator serve
 ```
 
-No port mapping or bearer token is involved: stdio needs neither.
+No port mapping is involved, but `MCP_AUTH_TOKEN` is still required before any
+tool call is served (it is the local activation key for stdio too).
 
 ## Ports and the approval helper
 
@@ -115,17 +117,22 @@ No port mapping or bearer token is involved: stdio needs neither.
   `127.0.0.1:8765` only. `/mcp` is the MCP endpoint, `/healthz` reports the version.
 - `MCP_APPROVAL_URL` is the approval page base URL **as the host browser sees it**,
   so it must equal the published host port: `http://127.0.0.1:8765` by default.
-- If Windows reserves 8765 (winnat/Hyper-V range), `docker-compose.override.yml`
-  publishes `127.0.0.1:18765:8765` and sets
-  `MCP_APPROVAL_URL: http://127.0.0.1:18765`; it is a local-dev override that also
-  pins `workspace-operator:local`. With a plain `docker run`, use
+- If Windows reserves 8765 (winnat/Hyper-V range), copy
+  `docker-compose.override.example.yml` to `docker-compose.override.yml` (ignored
+  by git). Compose picks it up automatically: it publishes `127.0.0.1:18765:8765`,
+  sets `MCP_APPROVAL_URL: http://127.0.0.1:18765`, and pins `workspace-operator:local`.
+  With a plain `docker run`, use
   `-p 127.0.0.1:18765:8765 -e MCP_APPROVAL_URL=http://127.0.0.1:18765`.
 - The approval helper runs **on the host, outside the container**:
-  `workspace-operator approvals watch`. The queue lives in the mounted Google
+  `workspace-operator approvals install-autostart` (Windows) or
+  `workspace-operator approvals watch --wait-for-server 300 --log-file ...`.
+  The queue lives in the mounted Google
   folder (`~/.google/approvals`), so the helper reads the same one. Set
   `MCP_APPROVAL_BROWSER_WAIT=45` in `.env`; the Docker config keeps the helper
   heartbeat on, so without a fresh heartbeat a call returns `approval_id` at once.
-  If the page moved, pass `--url http://127.0.0.1:<published port>`.
+  If the page moved, pass `--url http://127.0.0.1:<published port>`. Note that
+  `.env` is read by Docker Compose, not by the host CLI: pass `--url` (and
+  `--config` if needed) when launching the helper by hand.
 
 See [APPROVALS.md](APPROVALS.md).
 
@@ -137,9 +144,9 @@ See [APPROVALS.md](APPROVALS.md).
 at `/home/app/data`, so it appears at the allowed path. Secrets (`token.json`,
 `.env`, keys, `~/.google`, `~/.ssh`) are always refused.
 
-Per-file limit: 100 MB on the legacy REST path; the `mcp` backend (the shipped
+Per-file limit: 100 MiB on the legacy REST path; the `mcp` backend (the shipped
 default) sends uploads as base64 and caps them at 20 MiB per file. Every upload
-passes the same human review as other destructive actions — see
+passes human review — see
 [APPROVALS.md](APPROVALS.md).
 
 ## Troubleshooting

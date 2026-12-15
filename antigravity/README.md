@@ -11,8 +11,9 @@ Google Antigravity (App, IDE and CLI) reads MCP servers from one shared file:
 
 1. Copy `mcp_config.example.json` into the global file (or merge the
    `mcpServers` object into your existing one).
-2. Replace `command`/`args` with the absolute path to this repository and
-   `MCP_AUTH_TOKEN` with your token.
+2. Keep `workspace-operator`/`serve` if the command is on `PATH` (otherwise use
+   the absolute path to `workspace-operator.exe`, or `python` with
+   `-m workspace_operator serve`), and replace `MCP_AUTH_TOKEN` with your token.
 3. Pick a profile:
 
    | `MCP_TOOL_PROFILE` | What the agent sees |

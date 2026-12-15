@@ -49,7 +49,7 @@ Full setup: [AUTH_SETUP.md](AUTH_SETUP.md).
 | `address already in use` | another process holds the port | `--port 8790` |
 | refusal: *token 'default' is a placeholder value* / *shorter than 24 characters* | the HTTP bearer is guessable | generate one: `python -c "import secrets; print(secrets.token_urlsafe(32))"` and set `MCP_AUTH_TOKEN` |
 | approval page says *invalid or expired link* / `403` on Approve | the link has no secret, or the POST came from another origin | get the link with `workspace-operator approvals link <id>`; open it directly, not through a proxy that rewrites `Host`/`Origin` |
-| no approval tab opens on a destructive call | `approvals watch` is not running, or it points at a port where nothing listens | start `workspace-operator approvals watch` on the desktop; it also opens requests that were already pending. If it reports an unreachable page, pass `--url http://127.0.0.1:<published port>` (Docker may publish 18765 instead of 8765) or set `MCP_APPROVAL_URL`; `workspace-operator doctor` shows both the page and the helper heartbeat |
+| no approval tab opens on a gated call | `approvals watch` is not running, or it points at a port where nothing listens | run `workspace-operator approvals install-autostart` (Windows) or `workspace-operator approvals watch --wait-for-server 300 --log-file ~/.google/approvals/watch.log` on the desktop; it also opens requests that were already pending. If it reports an unreachable page, pass `--url http://127.0.0.1:<published port>` (Docker may publish 18765 instead of 8765) or set `MCP_APPROVAL_URL`; `workspace-operator doctor` shows both the page and the helper heartbeat. The log never contains approval secrets; use `approvals open <id>` to get a link |
 | a pending request never appears in `approvals list` | the host CLI and the server read different queues (`MCP_APPROVAL_DIR`) | keep the default `~/.google/approvals` on both sides, or point both at the same absolute folder |
 | refusal: *non-loopback binding requires `--allow-network`* | network bind without acknowledgement | add **both** `--allow-network` and `--insecure`, and put a TLS proxy in front |
 | `Empty reply from server` | wrong path or method | `POST /mcp`, not `/`; `GET /healthz` is the only GET |
@@ -101,9 +101,10 @@ endpoint has no TLS.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Unknown tool: …` | the profile or an allow/deny list hides it | `workspace-operator tools --profile full`; check `MCP_DENIED_TOOLS` |
+| `Unknown tool: …` | the profile or an allow/deny list hides it | `workspace-operator tools --profile internal`; check `MCP_DENIED_TOOLS` |
 | `Operation op_… not found or expired` | a prepared Apps Script update was executed already, cancelled, or older than `operation_ttl` | run the prepare step again; `data/operations/` shows what is pending |
-| `CONFIRMATION REQUIRED` | destructive tool called once | repeat the call with `confirm=true` after checking the preview |
+| `APPROVAL REQUIRED` | a destructive or high-impact call needs a human decision | use the approval page/dialog, then retry the exact call with the returned `approval_id` |
+| `CONFIRMATION REQUIRED` | a preview-first action was called without `confirm=true` | inspect the preview and repeat with `confirm=true` (no human approval is needed for ordinary preview actions) |
 | the tool returns a preview instead of acting | dry-run is on | unset `MCP_DRY_RUN` / `dry_run: false` |
 | `403 quota exceeded`, `rateLimitExceeded` | Google limits | wait; raise `MCP_RETRY_ATTEMPTS`; narrow the range |
 | `File not found` | wrong ID, or the account has no access | open the file in the browser as the same account |
