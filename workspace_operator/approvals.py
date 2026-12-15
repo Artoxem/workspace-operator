@@ -274,12 +274,21 @@ class ApprovalStore:
     def touch_heartbeat(self) -> bool:
         """Record that a browser helper is alive. Never raises: the marker is advisory."""
         try:
+            new_root = not self.root.exists()
             self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if new_root:
+                restrict_to_owner(self.root)
             stamp = _iso(_now())
             signature = hmac.new(
                 self.key, f"watch-v1:{stamp}".encode("utf-8"), hashlib.sha256
             ).hexdigest()
-            write_private(self.heartbeat_file, f"{stamp}\n{signature}\n")
+            payload = f"{stamp}\n{signature}\n"
+            # This runs every half-second.  Do not spawn icacls/write_private here:
+            # each subprocess would flash a console window on Windows.
+            if not self.heartbeat_file.exists():
+                write_private(self.heartbeat_file, payload)
+            else:
+                self.heartbeat_file.write_text(payload, encoding="utf-8")
             return True
         except (OSError, ApprovalError):
             return False
