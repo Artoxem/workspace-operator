@@ -301,8 +301,18 @@ def _review_html(
     drive_id = destination.get("driveId") or destination.get("drive_id")
     drive = f" <span class='dim'>shared drive {_esc(drive_id)}</span>" if drive_id else ""
     dest_id = f" <span class='dim'>{_esc(destination.get('id'))}</span>" if destination.get("id") else ""
-    warnings = "".join(f"<li>{_esc(w)}</li>" for w in review.get("warnings", []))
+    warning_items = list(review.get("warnings", []))
+    if review.get("warning"):
+        warning_items.insert(0, review["warning"])
+    warnings = "".join(f"<li>{_esc(w)}</li>" for w in warning_items)
     notices = f"<ul class='warn'>{warnings}</ul>" if warnings else ""
+    options = review.get("options") or {}
+    options_html = ""
+    if isinstance(options, dict) and options:
+        rendered = " · ".join(
+            f"<b>{_esc(key)}</b>={_esc(value)}" for key, value in options.items()
+        )
+        options_html = f"<p class='dim'>Options: {rendered}</p>"
     size = _human_bytes(total_bytes) if total_bytes else ""
     verb = {
         "move": "Move", "upload": "Upload", "trash": "Delete", "archive": "Archive",
@@ -396,12 +406,18 @@ def _review_html(
         )
     return (
         "<section>"
-        f"{head}{note}{sample_notice}{notices}<div class='review'>{body}</div>{nav}"
+        f"{head}{options_html}{note}{sample_notice}{notices}<div class='review'>{body}</div>{nav}"
         f"<p class='dim'>fingerprint {_review_fingerprint(review)} · "
         f"<a href='/approvals/{quote(approval_id)}/manifest.csv?k={quote(secret, safe='')}'>"
         "download CSV</a></p>"
         "</section>"
     )
+
+
+def _csv_safe(value: Any) -> Any:
+    if isinstance(value, str) and value[:1] in "=+-@\t\r":
+        return "'" + value
+    return value
 
 
 def _review_csv(review: Dict[str, Any]) -> bytes:
@@ -417,7 +433,7 @@ def _review_csv(review: Dict[str, Any]) -> bytes:
     for item in review["items"]:
         sources = _sources_of(item)
         writer.writerow(
-            [
+            [_csv_safe(value) for value in [
                 review.get("operation", ""),
                 _review_fingerprint(review),
                 destination.get("name", ""),
@@ -429,7 +445,7 @@ def _review_csv(review: Dict[str, Any]) -> bytes:
                 _item_size(item) or "",
                 item.get("conversion_mime_type") or item.get("mime_type") or "",
                 item.get("snippet") or "",
-            ]
+            ]]
         )
     return buffer.getvalue().encode("utf-8-sig")
 
@@ -644,6 +660,16 @@ def build_asgi_app(
             return HTMLResponse(
                 "<h1>Forbidden</h1><p>Cross-origin request rejected.</p>",
                 status_code=403,
+                headers=_PAGE_HEADERS,
+            )
+        try:
+            content_length = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            content_length = 0
+        if content_length > 64 * 1024:
+            return HTMLResponse(
+                "<h1>Request too large</h1>",
+                status_code=413,
                 headers=_PAGE_HEADERS,
             )
         form = await request.form()

@@ -189,6 +189,16 @@ class HeartbeatTests(unittest.TestCase):
         self.store.touch_heartbeat()
         self.assertFalse(self.store.heartbeat_fresh(max_age=-1))
 
+    def test_plain_or_tampered_heartbeat_is_not_trusted(self):
+        self.store.root.mkdir(parents=True, exist_ok=True)
+        self.store.heartbeat_file.write_text("2026-01-01T00:00:00+00:00\n", encoding="utf-8")
+        self.assertFalse(self.store.heartbeat_fresh())
+        self.store.touch_heartbeat()
+        lines = self.store.heartbeat_file.read_text(encoding="utf-8").splitlines()
+        lines[1] = "0" * 64
+        self.store.heartbeat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertFalse(self.store.heartbeat_fresh())
+
     def test_touch_survives_an_unwritable_queue(self):
         root = Path(self.tmp.name) / "approvals"
         config = make_config(str(root))

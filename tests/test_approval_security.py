@@ -105,7 +105,7 @@ class AgentCannotSelfApproveTests(unittest.TestCase):
             self.assertNotIn(forbidden, visible)
 
     def test_operator_log_gets_the_link_not_the_agent(self):
-        """The decision link is announced to the server log (operator), not returned."""
+        """The server log names the request but never contains its secret link."""
         import logging
 
         tmp = tempfile.mkdtemp()
@@ -131,8 +131,9 @@ class AgentCannotSelfApproveTests(unittest.TestCase):
 
         joined = "\n".join(captured)
         self.assertIn(record["id"], joined)
-        self.assertIn("/approvals/", joined)
-        self.assertIn("?k=", joined)
+        self.assertIn("approvals open", joined)
+        self.assertNotIn("?k=", joined)
+        self.assertNotIn("/approvals/", joined)
 
     def test_link_rotation_kills_previous_link(self):
         tmp = tempfile.mkdtemp()
@@ -142,6 +143,29 @@ class AgentCannotSelfApproveTests(unittest.TestCase):
         second = store.human_link(record["id"], "http://127.0.0.1:8765").split("?k=")[1]
         self.assertFalse(store.verify_secret(record["id"], first))
         self.assertTrue(store.verify_secret(record["id"], second))
+
+    def test_summary_and_actor_fields_are_sealed(self):
+        tmp = tempfile.mkdtemp()
+        store = ApprovalStore(_config(tmp, tool_profile="full"))
+        record = store.request(TOOL, None, ARGS)
+        path = Path(tmp) / f"{record['id']}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["summary"] = "Delete everything else"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(Exception):
+            store.get(record["id"])
+
+    def test_approved_by_is_sealed(self):
+        tmp = tempfile.mkdtemp()
+        store = ApprovalStore(_config(tmp, tool_profile="full"))
+        record = store.request(TOOL, None, ARGS)
+        store.approve(record["id"], actor="cli")
+        path = Path(tmp) / f"{record['id']}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["approved_by"] = "attacker"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(Exception):
+            store.get(record["id"])
 
 
 if __name__ == "__main__":

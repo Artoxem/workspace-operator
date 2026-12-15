@@ -331,6 +331,7 @@ class WatcherTests(unittest.TestCase):
         self.assertNotEqual(before, source_signature(root))
 
     def test_watcher_reexecs_when_source_signature_changes(self):
+        clock = iter([0.0] + [100.0] * 20)
         with (
             mock.patch(
                 "workspace_operator.approval_browser.source_signature",
@@ -338,7 +339,7 @@ class WatcherTests(unittest.TestCase):
             ),
             mock.patch(
                 "workspace_operator.approval_browser.time.monotonic",
-                side_effect=[0.0, 100.0],
+                side_effect=lambda: next(clock),
             ),
             mock.patch("workspace_operator.approval_browser._reexec_with_current_code") as restart,
             mock.patch(
@@ -403,7 +404,7 @@ class HeartbeatDegradationTests(unittest.TestCase):
             router = self._router(folder, approval_helper_heartbeat=False)
             self.assertTrue(router._browser_mode())
 
-    def test_degraded_call_logs_the_link_instead_of_blocking(self):
+    def test_degraded_call_logs_how_to_open_the_page_without_a_secret(self):
         with tempfile.TemporaryDirectory() as folder:
             router = self._router(folder)
             record = router.approvals.request("calendar_delete", None, {"event_id": "e1"})
@@ -422,8 +423,10 @@ class HeartbeatDegradationTests(unittest.TestCase):
                 router.logger.removeHandler(handler)
 
             joined = "\n".join(captured)
-            self.assertIn("/approvals/", joined)
-            self.assertIn("?k=", joined)
+            self.assertIn(record["id"], joined)
+            self.assertIn("approvals open", joined)
+            self.assertNotIn("/approvals/", joined)
+            self.assertNotIn("?k=", joined)
 
 
 if __name__ == "__main__":

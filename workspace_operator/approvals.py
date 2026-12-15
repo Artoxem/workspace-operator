@@ -57,8 +57,11 @@ _SIGNED_FIELDS = (
     "created_at",
     "expires_at",
     "status",
+    "summary",
     "approved_at",
+    "approved_by",
     "denied_at",
+    "denied_by",
     "used_at",
     "secret_hash",
 )
@@ -68,11 +71,24 @@ def _load_or_create_key(root: Path) -> bytes:
     """Per-install HMAC key used to seal approval records against tampering."""
     path = root / KEY_FILE_NAME
     if path.exists():
-        return bytes.fromhex(path.read_text(encoding="utf-8").strip())
+        try:
+            return bytes.fromhex(path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError) as exc:
+            raise ApprovalError(
+                f"Approval key {path} is unreadable or corrupt; restore it or remove the queue."
+            ) from exc
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    key = secrets.token_bytes(32)
-    write_private(path, key.hex() + "\n")
-    return key
+    with file_lock(root / "approval-key"):
+        if path.exists():
+            try:
+                return bytes.fromhex(path.read_text(encoding="utf-8").strip())
+            except (OSError, ValueError) as exc:
+                raise ApprovalError(
+                    f"Approval key {path} is unreadable or corrupt; restore it or remove the queue."
+                ) from exc
+        key = secrets.token_bytes(32)
+        write_private(path, key.hex() + "\n")
+        return key
 
 
 def _seal(key: bytes, record: Dict[str, Any]) -> str:
@@ -260,9 +276,13 @@ class ApprovalStore:
         """Record that a browser helper is alive. Never raises: the marker is advisory."""
         try:
             self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            self.heartbeat_file.write_text(_iso(_now()) + "\n", encoding="utf-8")
+            stamp = _iso(_now())
+            signature = hmac.new(
+                self.key, f"watch-v1:{stamp}".encode("utf-8"), hashlib.sha256
+            ).hexdigest()
+            write_private(self.heartbeat_file, f"{stamp}\n{signature}\n")
             return True
-        except OSError:
+        except (OSError, ApprovalError):
             return False
 
     def heartbeat_fresh(self, max_age: float = HEARTBEAT_MAX_AGE) -> bool:
@@ -270,8 +290,17 @@ class ApprovalStore:
         try:
             if not self.heartbeat_file.is_file():
                 return False
+            lines = self.heartbeat_file.read_text(encoding="utf-8").splitlines()
+            if len(lines) < 2:
+                return False
+            stamp, signature = lines[0].strip(), lines[1].strip()
+            expected = hmac.new(
+                self.key, f"watch-v1:{stamp}".encode("utf-8"), hashlib.sha256
+            ).hexdigest()
+            if not hmac.compare_digest(expected, signature):
+                return False
             return (time.time() - self.heartbeat_file.stat().st_mtime) <= max_age
-        except OSError:
+        except (OSError, ApprovalError, ValueError):
             return False
 
     @contextmanager
@@ -527,7 +556,12 @@ class ApprovalStore:
         return f"{base_url.rstrip('/')}/approvals/{record['id']}?k={secret}"
 
     def rotate_secret(self, approval_id: str) -> str:
-        """Issue a fresh human secret for a pending approval (invalidates the old link)."""
+        """Issue a fresh human secret for a pending approval.
+
+        This invalidates previously issued ``human_link`` URLs.  The browser-helper
+        link is a stable, read-only helper capability and stays valid until the
+        record expires or is consumed.
+        """
         with self._locked():
             record = self._read(approval_id)
             if record.get("status") != "pending":
@@ -540,7 +574,7 @@ class ApprovalStore:
             return secret
 
     def human_link(self, approval_id: str, base_url: Optional[str]) -> Optional[str]:
-        """Browser link for the human. Rotates the secret, so the old link dies."""
+        """Browser link for the human. Rotates the human secret, invalidating old human links."""
         base = (base_url or "").rstrip("/")
         if not base:
             return None
@@ -674,6 +708,9 @@ class ApprovalStore:
                 record["denied_by"] = f"mcp-{decision}"
                 self._write(record)
                 return True, ""
+
+            if decision != "approved":
+                return False, f"Unknown approval decision {decision!r}."
 
             if status == "used":
                 return False, "This approval was already used. Request a new one."

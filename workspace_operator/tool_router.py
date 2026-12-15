@@ -96,26 +96,17 @@ class ToolRouter:
             return False
 
     def _announce_to_operator(self, record: Dict[str, Any]) -> None:
-        """Show the operator how to decide, in the server log only.
-
-        The link carries the secret. It is written to the server's own log (the
-        operator's console), never into the tool result the agent reads.
-        """
+        """Tell the operator that a decision is pending without logging a secret."""
         if self._browser_mode():
             self.logger.info("APPROVAL PENDING %s (browser mode)", record["id"])
             return
-        try:
-            link = self.approvals.human_link(
-                record["id"], getattr(self.config, "approval_url", None)
-            )
-        except Exception:  # noqa: BLE001 - announcing must never break a call
-            link = None
-        target = link or f"workspace-operator approvals link {record['id']}"
         self.logger.warning(
-            "APPROVAL PENDING %s: %s — decide in your browser: %s",
+            "APPROVAL PENDING %s: %s — run `workspace-operator approvals open %s` "
+            "(or `workspace-operator approvals link %s`) to decide in your browser",
             record["id"],
             record.get("summary", ""),
-            target,
+            record["id"],
+            record["id"],
         )
 
     def _modern_form(self, ctx: Any) -> bool:

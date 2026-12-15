@@ -87,19 +87,13 @@ def _wait_seconds(config: Any, store: ApprovalStore) -> int:
 def _announce(
     record: Dict[str, Any], config: Any, store: ApprovalStore, logger: logging.Logger
 ) -> None:
-    """Put the human link in the server log, never in the agent-visible error."""
-    base = getattr(config, "approval_url", None)
-    link = None
-    if base:
-        try:
-            link = store.human_link(record["id"], base)
-        except Exception:  # noqa: BLE001 - announcing must never approve anything
-            link = None
+    """Announce a pending Google choice without writing a secret link to logs."""
     logger.warning(
-        "GOOGLE APPROVAL PENDING %s: %s — decide in the approval window%s",
+        "GOOGLE APPROVAL PENDING %s: %s — run `workspace-operator approvals open %s` "
+        "to decide in the approval window",
         record["id"],
         record.get("summary", ""),
-        f": {link}" if link else "",
+        record["id"],
     )
 
 

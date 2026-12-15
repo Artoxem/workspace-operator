@@ -112,6 +112,33 @@ def test_small_review_is_expanded(page):
     assert "<details open>" in response.text
 
 
+def test_share_review_shows_options_and_public_warning(page):
+    client, queue, _ = page
+    review = {
+        "operation": "share",
+        "destination": {"id": "in-place", "name": "Changed in place"},
+        "items": [{"id": "1", "name": "secret-doc", "sources": []}],
+        "options": {"type": "anyone", "role": "reader", "allow_public": True},
+        "warning": "PUBLIC: anyone with the link will get access to these files.",
+    }
+    record = queue.request("bulk_run", None, {"plan_id": "bp_x"}, review=review)
+    response, _ = request_page(client, queue, record)
+    assert "PUBLIC" in response.text
+    assert "type" in response.text and "anyone" in response.text
+
+
+def test_csv_manifest_neutralises_formulas(page):
+    client, queue, _ = page
+    review = move_review(1)
+    review["items"][0]["name"] = "=cmd|' /C calc'!A0"
+    record = queue.request("bulk_run", None, {"plan_id": "bp_x"}, review=review)
+    link = queue.browser_link(record, BASE)
+    secret = link.split("?k=", 1)[1]
+    response = client.get(f"/approvals/{record['id']}/manifest.csv?k={secret}")
+    assert response.status_code == 200
+    assert "'=cmd" in response.text
+
+
 def test_full_list_is_paginated(page):
     client, queue, _ = page
     record = queue.request("bulk_run", None, {"plan_id": "bp_x"}, review=move_review(500))

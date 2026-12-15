@@ -1,7 +1,10 @@
 import logging
 import os
 import sys
+from pathlib import Path
 from typing import Optional
+
+from .secure_files import restrict_to_owner, write_private
 
 
 def setup_logging(
@@ -20,6 +23,11 @@ def setup_logging(
         log_dir = os.path.dirname(log_file)
         if log_dir:
             os.makedirs(log_dir, exist_ok=True)
+        path = Path(log_file)
+        if not path.exists():
+            write_private(path, "")
+        else:
+            restrict_to_owner(path)
         handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
 
     logging.basicConfig(
