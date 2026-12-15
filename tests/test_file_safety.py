@@ -8,6 +8,7 @@ from workspace_operator.handlers.files import (
     resolve_target,
     safe_filename,
 )
+from workspace_operator.local_io import check_local_write
 
 
 class SafeFilenameTests(unittest.TestCase):
@@ -86,6 +87,42 @@ class UploadGuardTests(unittest.TestCase):
             config = self._config(upload_roots=[allowed])
             self.assertIsNone(check_upload_allowed(inside, config))
             self.assertIn("upload_roots", check_upload_allowed(outside, config))
+
+
+class LocalWriteGuardTests(unittest.TestCase):
+    def _config(self, **kwargs):
+        defaults = dict(token_file="", client_secrets_file="", backup_dir="", download_roots=None)
+        defaults.update(kwargs)
+        return SimpleNamespace(**defaults)
+
+    def test_default_root_is_downloads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            error = check_local_write(Path(tmp) / "out.txt", self._config())
+            self.assertIn("download_roots", error)
+
+    def test_configured_root_allows_files_inside(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(
+                check_local_write(Path(tmp) / "out.txt", self._config(download_roots=[tmp]))
+            )
+
+    def test_protected_paths_are_never_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            protected = Path(tmp) / "config.yaml"
+            error = check_local_write(
+                protected,
+                self._config(download_roots=[tmp], config_file=str(protected)),
+            )
+            self.assertIn("protected", error)
+
+    def test_secret_file_names_are_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (".env", "token.json", "oauth.keys.json"):
+                with self.subTest(name=name):
+                    error = check_local_write(
+                        Path(tmp) / name, self._config(download_roots=[tmp])
+                    )
+                    self.assertIsNotNone(error)
 
 
 if __name__ == "__main__":

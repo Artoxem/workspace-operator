@@ -27,7 +27,7 @@ from googleapiclient.http import MediaIoBaseUpload
 
 from ..config import Config
 from ..google_clients import api_client, mcp_call
-from ..secure_files import is_protected
+from ..local_io import check_local_read, check_local_write, default_download_dir
 
 MAX_TRANSFER_BYTES = 100 * 1024 * 1024
 MCP_UPLOAD_MAX_BYTES = 20 * 1024 * 1024
@@ -99,10 +99,6 @@ def expand_path(value: str) -> Path:
     return path if path.is_absolute() else Path.cwd() / path
 
 
-def default_download_dir() -> Path:
-    return Path.home() / "Downloads"
-
-
 _INVALID_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED_WINDOWS_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
@@ -146,26 +142,7 @@ def resolve_target(save_to: Optional[str], filename: str) -> Path:
 
 def check_upload_allowed(source: Path, config: Optional[Config] = None) -> Optional[str]:
     """Return an error message when ``source`` must not be uploaded, else None."""
-    try:
-        resolved = source.resolve()
-    except OSError as exc:
-        return f"Error: cannot resolve {source}: {exc}"
-
-    if is_protected(resolved, config):
-        return (
-            f"Error: {source.name} is a secrets file or inside a protected "
-            "location (OAuth tokens, keys, approvals, logs) and cannot be uploaded."
-        )
-
-    roots = getattr(config, "upload_roots", None) if config is not None else None
-    if roots:
-        allowed = [Path(root).expanduser().resolve() for root in roots]
-        if not any(resolved.is_relative_to(root) for root in allowed):
-            return (
-                f"Error: {source.name} is outside the allowed upload_roots "
-                f"({', '.join(str(root) for root in allowed)})."
-            )
-    return None
+    return check_local_read(source, config, roots_attr="upload_roots", verb="uploaded")
 
 
 def ensure_parent(path: Path) -> None:
@@ -509,6 +486,9 @@ def drive_export_handler(
                 )
             stem = Path(meta.get("title") or meta.get("name") or file_id).stem
             target = resolve_target(save_to, f"{stem}.{fmt}")
+            guard = check_local_write(target, config)
+            if guard:
+                return guard
             if target.exists() and not overwrite:
                 return conflict_message(target)
             ensure_parent(target)
@@ -536,6 +516,9 @@ def drive_export_handler(
 
         stem = Path(meta.get("name") or file_id).stem
         target = resolve_target(save_to, f"{stem}.{fmt}")
+        guard = check_local_write(target, config)
+        if guard:
+            return guard
         if target.exists() and not overwrite:
             return conflict_message(target)
         ensure_parent(target)

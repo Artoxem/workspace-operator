@@ -60,6 +60,12 @@ class RepositoryFilesTests(unittest.TestCase):
                     _git("check-ignore", "--quiet", "--no-index", path).returncode, 0, path
                 )
 
+    def test_dockerignore_excludes_secrets_and_nested_caches(self):
+        text = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+        for pattern in (".env", "**/__pycache__/", "**/*.py[cod]", "docker-compose.override.yml"):
+            with self.subTest(pattern=pattern):
+                self.assertIn(pattern, text)
+
     def test_every_snapshot_a_test_reads_is_tracked(self):
         """Tracked, not just present: git ls-files is what a clone receives."""
         tracked = set(_git("ls-files", "tests/data").stdout.split())

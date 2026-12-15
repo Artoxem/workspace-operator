@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from ..config import Config
 from ..google_clients import api_client, mcp_call
+from ..local_io import check_local_write
 from ..text import clean_text, parse_email_date
 from .files import conflict_message, ensure_parent, resolve_target
 from .gmail import _attachment_names, _header_map, _mcp_recipients, _message_body
@@ -160,6 +161,9 @@ def gmail_get_attachment_handler(
         payload = base64.urlsafe_b64decode(raw.encode("ascii")) if raw else b""
 
         target = resolve_target(save_to, selected["filename"])
+        guard = check_local_write(target, config)
+        if guard:
+            return guard
         if target.exists() and not overwrite:
             return conflict_message(target)
         ensure_parent(target)

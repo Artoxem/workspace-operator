@@ -122,8 +122,13 @@ def _validate_options(
         elif permission_type == "domain":
             if not str(options.get("domain") or "").strip():
                 raise BulkError("share to a domain needs options.domain")
-        elif not options.get("allow_public"):
-            raise BulkError("share to anyone needs allow_public=true")
+        else:
+            if not getattr(config, "allow_public_sharing", False):
+                raise BulkError(
+                    "public sharing is disabled (allow_public_sharing=false)"
+                )
+            if not options.get("allow_public"):
+                raise BulkError("share to anyone needs allow_public=true")
     elif action == "revoke_public":
         # No options: remove every type=anyone permission per file.
         pass

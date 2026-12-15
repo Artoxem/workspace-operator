@@ -593,3 +593,25 @@ def test_send_with_attachments_validates_files_before_google_call():
 
     assert "attachment not found" in result
     call.assert_not_called()
+
+
+def test_send_with_attachments_refuses_secret_files():
+    with tempfile.TemporaryDirectory() as directory:
+        secret = Path(directory) / ".env"
+        secret.write_text("MCP_AUTH_TOKEN=super-secret")
+        with (
+            mock.patch("workspace_operator.handlers.gmail.mcp_call") as call,
+            no_rest("gmail"),
+        ):
+            result = send_with_attachments_handler(
+                mcp_config(),
+                LOGGER,
+                "me@example.com",
+                "Subject",
+                "Body",
+                [str(secret)],
+                draft_mode=True,
+            )
+        assert "secrets file" in result
+        assert "cannot be attached" in result
+        call.assert_not_called()

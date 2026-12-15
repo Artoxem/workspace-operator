@@ -128,6 +128,30 @@ def _item_review(plan: Plan, destination: Dict[str, str]) -> Dict[str, Any]:
         for item in plan.items
     ]
     review: Dict[str, Any] = {"operation": plan.action, "destination": destination, "items": items}
+    # The operator must see what the batch will do, not just which files it touches.
+    safe_options = {
+        key: value
+        for key, value in (plan.options or {}).items()
+        if key
+        in {
+            "target_folder_id",
+            "pattern",
+            "find",
+            "replace",
+            "match_case",
+            "role",
+            "type",
+            "email_address",
+            "domain",
+            "allow_public",
+            "send_notification",
+            "sheet_id",
+        }
+    }
+    if safe_options:
+        review["options"] = safe_options
+    if plan.action == "share" and str(plan.options.get("type") or "").lower() == "anyone":
+        review["warning"] = "PUBLIC: anyone with the link will get access to these files."
     if plan.warnings:
         review["warnings"] = plan.warnings
     return review

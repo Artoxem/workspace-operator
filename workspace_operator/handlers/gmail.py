@@ -11,6 +11,7 @@ from typing import List, Optional
 
 from ..config import Config
 from ..google_clients import api_client, mcp_call
+from ..local_io import check_local_read
 from ..security import validate_email
 from ..text import clean_text, html_to_text, parse_email_date, shorten_links
 
@@ -671,7 +672,9 @@ def gmail_label_apply_handler(
         return f"Error applying label: {str(e)}"
 
 
-def _create_message_with_attachments(to: str, subject: str, body_text: str, attachments: List[str]) -> dict:
+def _create_message_with_attachments(
+    to: str, subject: str, body_text: str, attachments: List[str], config: Optional[Config] = None
+) -> dict:
     message = MIMEMultipart()
     message["to"] = to
     message["subject"] = subject
@@ -682,6 +685,9 @@ def _create_message_with_attachments(to: str, subject: str, body_text: str, atta
         path = Path(item).expanduser()
         if not path.is_file():
             raise FileNotFoundError(f"attachment not found: {item}")
+        guard = check_local_read(path, config, roots_attr="upload_roots", verb="attached")
+        if guard:
+            raise ValueError(guard)
         total += path.stat().st_size
         if total > 20 * 1024 * 1024:
             raise ValueError("attachments exceed the 20 MB limit")
@@ -695,17 +701,23 @@ def _create_message_with_attachments(to: str, subject: str, body_text: str, atta
     return {"raw": raw}
 
 
-def _mcp_attachment_payload(attachments: List[str]) -> List[dict]:
+def _mcp_attachment_payload(
+    attachments: List[str], config: Optional[Config] = None
+) -> List[dict]:
     payloads = []
     total = 0
     for item in attachments:
         path = Path(item).expanduser()
         if not path.is_file():
             raise FileNotFoundError(f"attachment not found: {item}")
-        content = path.read_bytes()
-        total += len(content)
+        guard = check_local_read(path, config, roots_attr="upload_roots", verb="attached")
+        if guard:
+            raise ValueError(guard)
+        size = path.stat().st_size
+        total += size
         if total > 20 * 1024 * 1024:
             raise ValueError("attachments exceed the 20 MB limit")
+        content = path.read_bytes()
         mime_type, _ = mimetypes.guess_type(path.name)
         payloads.append(
             {
@@ -735,7 +747,7 @@ def send_with_attachments_handler(
 
         if config.google_backend == "mcp":
             recipients = _mcp_email_addresses(to)
-            payloads = _mcp_attachment_payload(attachments)
+            payloads = _mcp_attachment_payload(attachments, config)
             names = ", ".join(Path(item).name for item in attachments)
             if draft_mode:
                 draft = mcp_call(
@@ -770,7 +782,7 @@ def send_with_attachments_handler(
             logger.info("Email with attachments sent: %s", sent.get("id"))
             return f"Email sent with {len(attachments)} attachment(s). Message Id: {sent.get('id')}"
 
-        message = _create_message_with_attachments(to, subject, body_text, attachments)
+        message = _create_message_with_attachments(to, subject, body_text, attachments, config)
         service = api_client(config, "gmail", "v1")
         names = ", ".join(Path(item).name for item in attachments)
 

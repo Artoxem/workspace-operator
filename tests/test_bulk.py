@@ -194,8 +194,44 @@ class ShareValidationTests(unittest.TestCase):
             LOGGER,
         )
 
+    def test_anyone_blocked_when_config_disables_public_sharing(self):
+        with self.assertRaisesRegex(BulkError, "public sharing is disabled"):
+            service._validate_options(
+                "drive",
+                "share",
+                {"role": "reader", "type": "anyone", "allow_public": True},
+                make_config("."),
+                LOGGER,
+            )
+
+    def test_anyone_allowed_when_config_enables_public_sharing(self):
+        service._validate_options(
+            "drive",
+            "share",
+            {"role": "reader", "type": "anyone", "allow_public": True},
+            make_config(".", allow_public_sharing=True),
+            LOGGER,
+        )
+
 
 class StoreTests(unittest.TestCase):
+    def test_job_ids_reject_traversal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = make_config(directory)
+            for job_id in ("../plans/bp_x", "bj_../escape", "C:\\x\\y", "bj_x/y"):
+                with self.subTest(job_id=job_id):
+                    with self.assertRaisesRegex(BulkError, "invalid bulk job ID"):
+                        store.job_path(config, job_id)
+                    with self.assertRaisesRegex(BulkError, "invalid bulk job ID"):
+                        store.result_path(config, job_id)
+
+    def test_invalid_job_snapshot_is_reported_as_bulk_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = make_config(directory)
+            store.write_json_atomic(store.job_path(config, "bj_bad"), {"bogus": 1})
+            with self.assertRaisesRegex(BulkError, "invalid bulk job"):
+                store.load_job(config, "bj_bad")
+
     def test_plan_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             config = make_config(directory)

@@ -134,6 +134,7 @@ def protected_paths(config: object = None) -> List[Path]:
             "operation_dir",
             "audit_log",
             "log_file",
+            "config_file",
         ):
             value = getattr(config, attr, None)
             if value:

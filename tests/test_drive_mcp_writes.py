@@ -227,9 +227,43 @@ def test_export_downloads_and_decodes_mcp_content():
             ) as call,
             no_rest("files"),
         ):
-            result = drive_export_handler(mcp_config(), LOGGER, "f1", "txt", save_to=str(target))
+            result = drive_export_handler(
+                mcp_config(download_roots=[directory]),
+                LOGGER,
+                "f1",
+                "txt",
+                save_to=str(target),
+            )
 
         assert target.read_bytes() == b"hello"
         assert "Exported 'Report'" in result
     assert call.call_args_list[0].args[2] == "get_file_metadata"
     assert call.call_args_list[1].args[2] == "download_file_content"
+
+
+def test_export_refuses_to_write_outside_download_roots():
+    metadata = {
+        "id": "f1",
+        "title": "Report",
+        "mimeType": "application/vnd.google-apps.document",
+    }
+    downloaded = {"content": "aGVsbG8=", "mimeType": "text/plain", "title": "Report"}
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as other:
+        target = Path(other) / "Report.txt"
+        with (
+            mock.patch(
+                "workspace_operator.handlers.files.mcp_call",
+                side_effect=[metadata, downloaded],
+            ),
+            no_rest("files"),
+        ):
+            result = drive_export_handler(
+                mcp_config(download_roots=[directory]),
+                LOGGER,
+                "f1",
+                "txt",
+                save_to=str(target),
+                overwrite=True,
+            )
+        assert "download_roots" in result
+        assert not target.exists()

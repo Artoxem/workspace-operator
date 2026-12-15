@@ -120,6 +120,8 @@ def load_plan(config: Config, plan_id: str) -> Plan:
 
 
 def job_path(config: Config, job_id: str) -> Path:
+    if not isinstance(job_id, str) or not re.fullmatch(r"bj_[A-Za-z0-9_-]{1,64}", job_id):
+        raise BulkError("invalid bulk job ID")
     return _jobs_dir(config) / f"{job_id}.json"
 
 
@@ -133,10 +135,15 @@ def load_job(config: Config, job_id: str) -> Job:
     data = read_json(job_path(config, job_id))
     if data is None:
         raise BulkError(f"Unknown job '{job_id}'.")
-    return Job.from_dict(data)
+    try:
+        return Job.from_dict(data)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise BulkError("invalid bulk job snapshot") from exc
 
 
 def result_path(config: Config, job_id: str) -> Path:
+    if not isinstance(job_id, str) or not re.fullmatch(r"bj_[A-Za-z0-9_-]{1,64}", job_id):
+        raise BulkError("invalid bulk job ID")
     return _results_dir(config) / f"{job_id}.jsonl"
 
 
